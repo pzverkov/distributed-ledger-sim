@@ -6,6 +6,9 @@ use tracing::warn;
 use super::broker::EventPublisher;
 use super::store::OutboxStore;
 
+const BATCH: usize = 50;
+const IDLE_POLL: Duration = Duration::from_millis(250);
+
 pub struct OutboxPublisher {
     store: Arc<dyn OutboxStore>,
     publisher: Arc<dyn EventPublisher>,
@@ -17,20 +20,30 @@ impl OutboxPublisher {
     }
 
     pub async fn run(&self, cancel: CancellationToken) {
-        let mut interval = tokio::time::interval(Duration::from_millis(250));
+        let mut wait = Duration::ZERO;
         loop {
             tokio::select! {
+                biased;
                 _ = cancel.cancelled() => return,
-                _ = interval.tick() => {
-                    // The store claims rows with FOR UPDATE SKIP LOCKED, publishes,
-                    // and marks them in one transaction, so running this on several
-                    // replicas does not double-publish. On error the batch rolls
-                    // back and is retried next tick.
-                    if let Err(e) = self.store.publish_batch(50, &*self.publisher).await {
-                        warn!(error = %e, "outbox publish batch failed");
-                    }
-                }
+                _ = tokio::time::sleep(wait) => {}
             }
+            // The store claims rows with FOR UPDATE SKIP LOCKED, publishes,
+            // and marks them in one transaction, so running this on several
+            // replicas does not double-publish. On error the batch rolls
+            // back and is retried after the idle wait.
+            wait = match self
+                .store
+                .publish_batch(BATCH as i64, &*self.publisher)
+                .await
+            {
+                // A full batch means more rows are likely waiting.
+                Ok(n) if n == BATCH => Duration::ZERO,
+                Ok(_) => IDLE_POLL,
+                Err(e) => {
+                    warn!(error = %e, "outbox publish batch failed");
+                    IDLE_POLL
+                }
+            };
         }
     }
 }
@@ -168,6 +181,23 @@ mod tests {
         let pubr = MockPublisher::default();
         assert_eq!(store.publish_batch(2, &pubr).await.unwrap(), 2);
         assert_eq!(pubr.published.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn run_drains_full_batches_without_waiting_for_the_next_poll() {
+        let ids: Vec<String> = (0..BATCH * 3).map(|i| i.to_string()).collect();
+        let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
+        let store = Arc::new(FakeOutboxStore::with(&ids));
+        let publisher = OutboxPublisher::new(store.clone(), Arc::new(MockPublisher::default()));
+        let cancel = CancellationToken::new();
+        let stop = cancel.clone();
+        let task = tokio::spawn(async move { publisher.run(stop).await });
+
+        tokio::time::sleep(IDLE_POLL / 2).await;
+        cancel.cancel();
+        task.await.unwrap();
+
+        assert_eq!(store.marked.lock().unwrap().len(), ids.len());
     }
 
     #[tokio::test]

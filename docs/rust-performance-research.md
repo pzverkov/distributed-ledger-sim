@@ -17,6 +17,17 @@ Run: 2026-12-06. Host: Apple M1 Pro, Docker VM with 6 CPUs and 8 GB, Postgres 16
 
 The p50 of about 1 s from the 2026-06-18 run did not reproduce here even before the change, so an order-of-magnitude p50 drop was not on offer. The gain is in the hot-pair tail. Opposing transfers on one pair did deadlock in both backends (item 5): 18 of 400 applied on Rust and 44 of 400 on Go before ordering the locks, all 400 after. Items 2 to 4 stay unmeasured.
 
+## Measured: outbox publisher (item 6)
+
+Run: 2026-12-07. Same host and VM, NATS 2.12.5. 5000 rows seeded straight into `outbox_events`, so no load generator limits the number. Three trials each.
+
+| Publisher | Drain rate (events/s) |
+| --------- | --------------------- |
+| Before: 50 rows per 250 ms, one publish and one update per row | 201, 201, 201 |
+| After: full batches back to back, concurrent acks, one update per batch | 9011, 9547, 8353 |
+
+With NATS stopped while 16600 of 20000 rows were unpublished, all 20000 reached the analytics consumer exactly once after restart, with no dead letters. Redpanda shares the code path and was not measured.
+
 ## Ranked hypotheses
 
 ### 1. Take the row locks last (highest value, small change)
