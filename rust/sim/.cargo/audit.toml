@@ -1,0 +1,4 @@
+[advisories]
+# RUSTSEC-2026-0620 affects curve25519-dalek 4.x on nightly builds only; we build on stable.
+# Approved by the maintainer on 2026-12-06. Remove once async-nats moves to nkeys 0.5 or later.
+ignore = ["RUSTSEC-2026-0620"]
