@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- Update url 2.5.9, ctutils 0.4.9 and libz-sys 1.1.33; cargo-audit now checks the committed lockfile
+
 ## [0.7.0] - 2026-12-06
 
 Concurrent transfers in opposite directions between two accounts no longer deadlock, in Go and Rust. Upgrading needs no action.
