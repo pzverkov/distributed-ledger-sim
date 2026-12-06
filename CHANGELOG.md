@@ -7,11 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-- The Rust outbox publisher drains about 9000 events/s, up from 200 (docs/rust-performance-research.md)
+## [0.7.1] - 2026-12-07
+
+Updates three Rust crates to patched versions and lifts the Rust outbox drain rate from 200 to about 9000 events/s. 0.7.0 shipped with the unpatched crates, so upgrade.
 
 ### Security
-- Update url 2.5.9, ctutils 0.4.9 and libz-sys 1.1.33; cargo-audit now checks the committed lockfile
+- Update url 2.5.9, ctutils 0.4.9 and libz-sys 1.1.33
+- cargo-audit now checks the committed lockfile
+
+### Changed
+- The Rust outbox publisher drains about 9000 events/s, up from 200, in a same-machine run (docs/rust-performance-research.md)
+- The Rust image and CI tests build from the committed Cargo.lock
 
 ## [0.7.0] - 2026-12-06
 
