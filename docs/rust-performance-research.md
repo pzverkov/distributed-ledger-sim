@@ -1,10 +1,21 @@
 # Rust backend performance research
 
-Where the Rust backend can get faster, ranked by expected gain per effort. Source: a read of `rust/sim/src/handlers/transfers.rs`, `messaging/store.rs`, `messaging/outbox.rs` and `main.rs`, against the benchmarks in `docs/benchmarks.md`. **Nothing here is measured yet.** Each item names the experiment that confirms or kills it. Keep a change only if it moves the number it targets.
+Where the Rust backend can get faster, ranked by expected gain per effort. Source: a read of `rust/sim/src/handlers/transfers.rs`, `messaging/store.rs`, `messaging/outbox.rs` and `main.rs`, against the benchmarks in `docs/benchmarks.md`. **Only the items in "Measured" below have numbers.** Each item names the experiment that confirms or kills it. Keep a change only if it moves the number it targets.
 
 ## What the benchmarks point at
 
 On a single hot account pair Rust serializes at p50 about 1 s while Go holds p50 at 4.6 ms. The benchmark notes say this measures lock-hold time. Reading the write path explains why: in `apply_transfer_inner` the two `balances` upserts take the row locks, and the outbox insert, JSON build, trace capture and commit all run after them. Every round trip between the first upsert and the commit extends the lock hold, and under contention that queue is the whole latency.
+
+## Measured: lock order (items 1 and 5)
+
+Run: 2026-12-06. Host: Apple M1 Pro, Docker VM with 6 CPUs and 8 GB, Postgres 16.13. Rust only, 1000 req/s for 20 s, medians of 3 trials, 0 failed requests. Compare only against runs on the same VM.
+
+| Workload | p50 before / after (ms) | p95 before / after (ms) |
+| -------- | ----------------------- | ----------------------- |
+| Hot pair (`ACCTS=1`) | 5.0 / 3.3 | 145 / 15 |
+| Representative (`ACCTS=500`) | 3.5 / 3.3 | 6 / 6 |
+
+The p50 of about 1 s from the 2026-06-18 run did not reproduce here even before the change, so an order-of-magnitude p50 drop was not on offer. The gain is in the hot-pair tail. Opposing transfers on one pair did deadlock in both backends (item 5): 18 of 400 applied on Rust and 44 of 400 on Go before ordering the locks, all 400 after. Items 2 to 4 stay unmeasured.
 
 ## Ranked hypotheses
 

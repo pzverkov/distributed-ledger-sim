@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Opposing transfers on the same account pair no longer deadlock (Go and Rust); balance rows lock last, which also lowers hot-account latency
+
 ### Changed
 - Update async-nats 0.53, rdkafka 0.40, sha2 0.11.3, pgx 5.13, nats.go 1.56, vite 8.4.1, @vitejs/plugin-react 6.3 and @types/react 19.3.3
 

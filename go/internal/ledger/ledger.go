@@ -184,14 +184,6 @@ func (l *Ledger) CreateTransfer(ctx context.Context, in CreateTransferInput) (*T
 		return nil, nil, ErrZoneBlocked
 	}
 
-	// ensure accounts exist (simulation simplification: all accounts live in initiating zone)
-	if err := l.ensureAccount(ctx, tx, in.FromAccount, in.ZoneID); err != nil {
-		return nil, nil, err
-	}
-	if err := l.ensureAccount(ctx, tx, in.ToAccount, in.ZoneID); err != nil {
-		return nil, nil, err
-	}
-
 	txnID, createdAt, err := l.applyTransferTx(ctx, tx, in, metaBytes)
 	if err != nil {
 		return nil, nil, err
@@ -870,6 +862,21 @@ func (l *Ledger) spoolTransferTx(ctx context.Context, tx pgx.Tx, in CreateTransf
 func (l *Ledger) applyTransferTx(ctx context.Context, tx pgx.Tx, in CreateTransferInput, metaBytes []byte) (string, time.Time, error) {
 	var txnID string
 	var createdAt time.Time
+	// Every transfer locks its rows in account id order, so opposing transfers cannot deadlock.
+	type leg struct {
+		account string
+		delta   int64
+	}
+	legs := [2]leg{{in.FromAccount, -in.AmountUnits}, {in.ToAccount, in.AmountUnits}}
+	if legs[1].account < legs[0].account {
+		legs[0], legs[1] = legs[1], legs[0]
+	}
+	// simulation simplification: all accounts live in the initiating zone
+	for _, lg := range legs {
+		if err := l.ensureAccount(ctx, tx, lg.account, in.ZoneID); err != nil {
+			return "", time.Time{}, err
+		}
+	}
 	err := tx.QueryRow(ctx, `
     INSERT INTO transactions(request_id,payload_hash,from_account,to_account,amount_units,zone_id,metadata)
     VALUES($1,$2,$3,$4,$5,$6,$7::jsonb)
@@ -885,29 +892,6 @@ func (l *Ledger) applyTransferTx(ctx context.Context, tx pgx.Tx, in CreateTransf
     VALUES($1::uuid,$2,'DEBIT',$3),
           ($1::uuid,$4,'CREDIT',$3)
   `, txnID, in.FromAccount, in.AmountUnits, in.ToAccount)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-
-	// balance projection (allow negative; this is a sim)
-	_, err = tx.Exec(ctx, `
-    INSERT INTO balances(account_id,balance_units,updated_at)
-    VALUES($1,$2,now())
-    ON CONFLICT (account_id) DO UPDATE
-      SET balance_units = balances.balance_units + EXCLUDED.balance_units,
-          updated_at = now()
-  `, in.FromAccount, -in.AmountUnits)
-	if err != nil {
-		return "", time.Time{}, err
-	}
-
-	_, err = tx.Exec(ctx, `
-    INSERT INTO balances(account_id,balance_units,updated_at)
-    VALUES($1,$2,now())
-    ON CONFLICT (account_id) DO UPDATE
-      SET balance_units = balances.balance_units + EXCLUDED.balance_units,
-          updated_at = now()
-  `, in.ToAccount, in.AmountUnits)
 	if err != nil {
 		return "", time.Time{}, err
 	}
@@ -929,6 +913,21 @@ func (l *Ledger) applyTransferTx(ctx context.Context, tx pgx.Tx, in CreateTransf
   `, txnID, string(pb))
 	if err != nil {
 		return "", time.Time{}, err
+	}
+
+	// balance projection (allow negative; this is a sim).
+	// Balance rows are the contended locks: take them last, right before commit.
+	for _, lg := range legs {
+		_, err = tx.Exec(ctx, `
+    INSERT INTO balances(account_id,balance_units,updated_at)
+    VALUES($1,$2,now())
+    ON CONFLICT (account_id) DO UPDATE
+      SET balance_units = balances.balance_units + EXCLUDED.balance_units,
+          updated_at = now()
+  `, lg.account, lg.delta)
+		if err != nil {
+			return "", time.Time{}, err
+		}
 	}
 
 	return txnID, createdAt, nil
@@ -962,13 +961,6 @@ func (l *Ledger) ApplyTransferBypass(ctx context.Context, in CreateTransferInput
 		return &Transaction{ID: existingID, RequestID: in.RequestID, CreatedAt: createdAt}, nil
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
-	}
-
-	if err := l.ensureAccount(ctx, tx, in.FromAccount, in.ZoneID); err != nil {
-		return nil, err
-	}
-	if err := l.ensureAccount(ctx, tx, in.ToAccount, in.ZoneID); err != nil {
 		return nil, err
 	}
 

@@ -165,17 +165,6 @@ pub async fn create_transfer(
     }
 
     // apply transfer
-    tx.execute(
-        "INSERT INTO accounts(id, zone_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
-        &[&req.from_account, &req.zone_id],
-    )
-    .await?;
-    tx.execute(
-        "INSERT INTO accounts(id, zone_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
-        &[&req.to_account, &req.zone_id],
-    )
-    .await?;
-
     let (txn_id, created_at) = apply_transfer_inner(
         &tx,
         &TransferInput {
@@ -225,6 +214,17 @@ async fn apply_transfer_inner(
         zone_id,
         metadata,
     } = inp;
+    // Every transfer locks its rows in account id order, so opposing transfers cannot deadlock.
+    let mut legs = [(*from_account, -amount_units), (*to_account, *amount_units)];
+    legs.sort_unstable_by_key(|leg| leg.0);
+    for (account, _) in legs {
+        tx.execute(
+            "INSERT INTO accounts(id, zone_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
+            &[&account, &zone_id],
+        )
+        .await?;
+    }
+
     let row = tx
         .query_one(
             "INSERT INTO transactions(request_id,payload_hash,from_account,to_account,amount_units,zone_id,metadata) VALUES($1,$2,$3,$4,$5,$6,$7) RETURNING id::text, created_at",
@@ -237,16 +237,6 @@ async fn apply_transfer_inner(
     tx.execute(
         "INSERT INTO postings(txn_id,account_id,direction,amount_units) VALUES($1::text::uuid,$2,'DEBIT',$3),($1::text::uuid,$4,'CREDIT',$3)",
         &[&txn_id, &from_account, &amount_units, &to_account],
-    ).await?;
-
-    let neg_amount = -amount_units;
-    tx.execute(
-        "INSERT INTO balances(account_id,balance_units) VALUES($1,$2) ON CONFLICT (account_id) DO UPDATE SET balance_units=balances.balance_units + EXCLUDED.balance_units, updated_at=now()",
-        &[&from_account, &neg_amount],
-    ).await?;
-    tx.execute(
-        "INSERT INTO balances(account_id,balance_units) VALUES($1,$2) ON CONFLICT (account_id) DO UPDATE SET balance_units=balances.balance_units + EXCLUDED.balance_units, updated_at=now()",
-        &[&to_account, &amount_units],
     ).await?;
 
     let payload = json!({
@@ -266,6 +256,15 @@ async fn apply_transfer_inner(
         &[&txn_id, &payload, &traceparent],
     ).await?;
 
+    // Balance rows are the contended locks: take them last, right before commit.
+    for (account, delta) in legs {
+        tx.execute(
+            "INSERT INTO balances(account_id,balance_units) VALUES($1,$2) ON CONFLICT (account_id) DO UPDATE SET balance_units=balances.balance_units + EXCLUDED.balance_units, updated_at=now()",
+            &[&account, &delta],
+        )
+        .await?;
+    }
+
     Ok((txn_id, created_at))
 }
 
@@ -278,9 +277,6 @@ pub async fn apply_transfer_bypass(
     let TransferInput {
         request_id,
         payload_hash,
-        from_account,
-        to_account,
-        zone_id,
         ..
     } = inp;
     let mut client = st.db.get().await?;
@@ -301,17 +297,6 @@ pub async fn apply_transfer_bypass(
         tx.commit().await?;
         return Ok(r.get(0));
     }
-
-    tx.execute(
-        "INSERT INTO accounts(id, zone_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
-        &[&from_account, &zone_id],
-    )
-    .await?;
-    tx.execute(
-        "INSERT INTO accounts(id, zone_id) VALUES($1,$2) ON CONFLICT DO NOTHING",
-        &[&to_account, &zone_id],
-    )
-    .await?;
 
     let (txn_id, _) = apply_transfer_inner(&tx, inp).await?;
 
