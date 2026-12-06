@@ -7,10 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
+Concurrent transfers in opposite directions between two accounts no longer deadlock, in Go and Rust. Upgrading needs no action.
+
+### Security
+- cargo-audit ignores RUSTSEC-2026-0620 until async-nats moves to a newer nkeys; stable builds do not select the affected backend
+
 ### Fixed
-- Opposing transfers on the same account pair no longer deadlock (Go and Rust); balance rows lock last, which also lowers hot-account latency
+- Transfers lock account and balance rows in account id order, so opposing transfers on one pair all apply
+- Balance rows lock last: Rust hot-pair p95 fell from 145 ms to 15 ms in a same-machine run (docs/rust-performance-research.md)
 
 ### Changed
+- Rust is the reference backend and Go keeps HTTP API parity (docs/adr/0002-rust-reference-backend.md)
 - Update async-nats 0.53, rdkafka 0.40, sha2 0.11.3, pgx 5.13, nats.go 1.56, vite 8.4.1, @vitejs/plugin-react 6.3 and @types/react 19.3.3
 
 ## [0.6.0] - 2026-11-16
