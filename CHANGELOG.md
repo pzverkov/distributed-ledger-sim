@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- The Rust outbox publisher drains about 9000 events/s, up from 200 (docs/rust-performance-research.md)
+
 ### Security
 - Update url 2.5.9, ctutils 0.4.9 and libz-sys 1.1.33; cargo-audit now checks the committed lockfile
 

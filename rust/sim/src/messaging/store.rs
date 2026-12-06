@@ -156,8 +156,10 @@ impl OutboxStore for PgStore {
             )
             .await?;
 
-        let mut published = 0usize;
-        for row in &rows {
+        // Publish the batch concurrently so the broker acks overlap. Any failure
+        // returns early and rolls back, so the whole batch is retried and the
+        // msg id dedups whatever already reached the broker.
+        let publishes = rows.iter().map(|row| async move {
             let id: String = row.get("id");
             let payload: serde_json::Value = row.get("payload");
             let traceparent: Option<String> = row.get("traceparent");
@@ -171,19 +173,20 @@ impl OutboxStore for PgStore {
             )
             .await
             {
-                Ok(Ok(())) => {}
-                Ok(Err(e)) => return Err(e),
-                Err(_) => {
-                    return Err(format!("publish timed out for outbox row {id}").into());
-                }
+                Ok(Ok(())) => Ok::<String, BrokerError>(id),
+                Ok(Err(e)) => Err(e),
+                Err(_) => Err(format!("publish timed out for outbox row {id}").into()),
             }
+        });
+        let ids = futures::future::try_join_all(publishes).await?;
+        let published = ids.len();
 
+        if published > 0 {
             tx.execute(
-                "UPDATE outbox_events SET published_at=now() WHERE id=$1::text::uuid",
-                &[&id],
+                "UPDATE outbox_events SET published_at=now() WHERE id = ANY($1::text[]::uuid[])",
+                &[&ids],
             )
             .await?;
-            published += 1;
         }
 
         tx.commit().await?;
