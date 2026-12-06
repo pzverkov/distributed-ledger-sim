@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Changed
-- Update async-nats 0.52, pgx 5.13, vite 8.3.8 and @vitejs/plugin-react 6.3
+- Update async-nats 0.53, rdkafka 0.40, sha2 0.11.3, pgx 5.13, nats.go 1.56, vite 8.4.1, @vitejs/plugin-react 6.3 and @types/react 19.3.3
 
 ## [0.6.0] - 2026-11-16
 
