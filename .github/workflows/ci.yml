@@ -60,9 +60,6 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.93
         with:
           components: clippy, rustfmt
-      - name: Generate Cargo.lock
-        working-directory: rust/sim
-        run: cargo generate-lockfile
       - name: Cache cargo
         uses: Swatinem/rust-cache@v2
         with:
@@ -101,7 +98,6 @@ jobs:
   contract-test:
     name: Contract tests (Schemathesis)
     runs-on: ubuntu-latest
-    needs: [go, rust]
     steps:
       - uses: actions/checkout@v6
       - uses: docker/setup-buildx-action@v3
