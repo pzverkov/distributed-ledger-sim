@@ -83,11 +83,10 @@ pub async fn set_zone_controls(
     Json(req): Json<SetZoneControlsRequest>,
 ) -> Result<Json<ZoneControls>, AppError> {
     let actor = admin::authenticate_operator(&st, &headers)?;
-    let wb = req.writes_blocked.unwrap_or(false);
-    let throttle = req.cross_zone_throttle.unwrap_or(THROTTLE_MAX_PCT);
-    let spool = req.spool_enabled.unwrap_or(false);
-
-    if !(0..=THROTTLE_MAX_PCT).contains(&throttle) {
+    if req
+        .cross_zone_throttle
+        .is_some_and(|t| !(0..=THROTTLE_MAX_PCT).contains(&t))
+    {
         return Err(AppError::BadRequest(
             "cross_zone_throttle must be 0-100".into(),
         ));
@@ -105,10 +104,14 @@ pub async fn set_zone_controls(
 
     let r = tx
         .query_one(
-            "UPDATE zone_controls SET writes_blocked=$2, cross_zone_throttle=$3, spool_enabled=$4, updated_at=now() WHERE zone_id=$1 RETURNING zone_id, writes_blocked, cross_zone_throttle, spool_enabled, updated_at",
-            &[&zone_id, &wb, &throttle, &spool],
+            "UPDATE zone_controls SET writes_blocked=COALESCE($2, writes_blocked), cross_zone_throttle=COALESCE($3, cross_zone_throttle), spool_enabled=COALESCE($4, spool_enabled), updated_at=now() WHERE zone_id=$1 RETURNING zone_id, writes_blocked, cross_zone_throttle, spool_enabled, updated_at",
+            &[&zone_id, &req.writes_blocked, &req.cross_zone_throttle, &req.spool_enabled],
         )
         .await?;
+    // Audit and incidents record the resulting state, not the request.
+    let wb: bool = r.get("writes_blocked");
+    let throttle: i32 = r.get("cross_zone_throttle");
+    let spool: bool = r.get("spool_enabled");
 
     tx.execute(
         "INSERT INTO audit_log(actor,action,target_type,target_id,reason,details) VALUES($1,'SET_ZONE_CONTROLS','zone',$2,$3, jsonb_build_object('writes_blocked',$4::bool,'cross_zone_throttle',$5::int,'spool_enabled',$6::bool))",

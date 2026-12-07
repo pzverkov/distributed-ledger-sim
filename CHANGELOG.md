@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Go backend caps request bodies, bounds slow uploads and no longer returns database error text
 
 ### Fixed
+- A partial zone controls update keeps the omitted settings; it used to reset them and could unblock writes
 - Incident ACK, assign and resolve on the Rust backend returned 500
 - Snapshot restore returned 500 when the snapshot held incidents (Go and Rust)
 - Concurrent actions on one incident could drop each other's notes
