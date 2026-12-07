@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- A restored ledger reconciles: restore records balances as one opening entry instead of leaving every account in drift
+
 ## [0.8.0] - 2026-12-07
 
 Fixes incident actions and snapshot restore, patches serde_json and hardens request handling, so upgrade. Operators gain runbook checklists plus a ledger reconciliation panel.

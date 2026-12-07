@@ -10,12 +10,15 @@
 # (EVENT_BROKER=redpanda + --profile redpanda) and run this unchanged.
 #
 # Env:
-#   BASE_URL      API base (default http://localhost:8081)
+#   BASE_URL      Rust API base (default http://localhost:8081)
+#   GO_URL        Go API base, for the restore check (default http://localhost:8080)
 #   COMPOSE_FILE  compose file for psql access (default ci/docker-compose.test.yml)
 set -euo pipefail
 
 BASE_URL="${BASE_URL:-http://localhost:8081}"
 COMPOSE_FILE="${COMPOSE_FILE:-ci/docker-compose.test.yml}"
+GO_URL="${GO_URL:-http://localhost:8080}"
+ADMIN_KEY="${ADMIN_KEY:-test-admin-key}"
 ZONE="zone-eu"
 REQ_ID="e2e-$(date +%s)-$$"
 
@@ -69,19 +72,50 @@ sleep 2
 wait_for "no duplicate incident" \
   "SELECT count(*) FROM incidents WHERE related_txn_id='$TXN_ID'::uuid AND title='Large time transfer'" 1
 
+# Restarts sim-rust (the job runs at startup) and prints one count from the new report, summed over zones.
+fresh_report() { # <field>
+  local got=""
+  docker compose -f "$COMPOSE_FILE" restart sim-rust >/dev/null 2>&1
+  for _ in $(seq 1 60); do
+    got="$(curl -s "$BASE_URL/v1/reconciliation" | python3 -c "import sys,json;r=json.load(sys.stdin);print(sum(z['$1'] for z in r['zones']) if r['checked_at'] else '')" 2>/dev/null || true)"
+    [ -n "$got" ] && break
+    sleep 0.5
+  done
+  echo "$got"
+}
+
+snapshot_restore() { # <base url>
+  local snap code
+  snap="$(mktemp)"
+  curl -fsS --retry 30 --retry-delay 1 --retry-all-errors -X POST "$1/v1/sim/snapshot" -H "X-Admin-Key: $ADMIN_KEY" -o "$snap"
+  code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$1/v1/sim/restore" -H 'Content-Type: application/json' -H "X-Admin-Key: $ADMIN_KEY" --data-binary "@$snap")"
+  rm -f "$snap"
+  [ "$code" = 200 ] || { echo "FAIL: restore on $1 returned $code" >&2; exit 1; }
+}
+
+expect() { # <description> <got> <want>
+  [ "$2" = "$3" ] || { echo "FAIL: $1 - got '$2', want '$3'" >&2; exit 1; }
+  echo "ok: $1"
+}
+
 # reconciliation names the zone whose balance was tampered with. The job runs at
 # startup, so restart the backend to get a fresh report. Rust only.
 echo "tampering with one balance"
 psql_q "UPDATE balances SET balance_units = balance_units + 1 WHERE account_id='a'" >/dev/null
-docker compose -f "$COMPOSE_FILE" restart sim-rust >/dev/null 2>&1
-drift=""
-for _ in $(seq 1 60); do
-  drift="$(curl -s "$BASE_URL/v1/reconciliation" | python3 -c 'import sys,json;r=json.load(sys.stdin);print(next(z["drift_accounts"] for z in r["zones"] if z["zone_id"]=="zone-eu") if r["checked_at"] else "")' 2>/dev/null || true)"
-  [ -n "$drift" ] && break
-  sleep 0.5
-done
+drift="$(fresh_report drift_accounts)"
 psql_q "UPDATE balances SET balance_units = balance_units - 1 WHERE account_id='a'" >/dev/null
-[ "$drift" = 1 ] || { echo "FAIL: reconciliation drift for $ZONE - got '$drift', want '1'" >&2; exit 1; }
-echo "ok: reconciliation reports the drift"
+expect "reconciliation reports the drift" "$drift" 1
+
+# a restored ledger reconciles, whichever backend restored it
+for url in "$BASE_URL" "$GO_URL"; do
+  snapshot_restore "$url"
+  expect "no drift after restore on $url" "$(fresh_report drift_accounts)" 0
+  expect "opening entry balances after restore on $url" "$(fresh_report unbalanced_transactions)" 0
+done
+
+# restoring an inconsistent snapshot must not hide it
+psql_q "UPDATE balances SET balance_units = balance_units + 1 WHERE account_id='a'" >/dev/null
+snapshot_restore "$GO_URL"
+expect "inconsistent snapshot stays flagged" "$(fresh_report unbalanced_transactions)" 1
 
 echo "e2e PASSED"
