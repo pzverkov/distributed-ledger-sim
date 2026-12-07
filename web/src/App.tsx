@@ -6,13 +6,14 @@ import { api, getApiBase, setApiBase } from "./lib/api";
 import { fmtRfc3339, fmtUnits } from "./lib/time";
 import { blastRadius, recommendedControlsFor } from "./lib/risk";
 import { ZONES, zoneNumber } from "./zones";
-import { Zone, ZoneControls, SpoolStats, AuditEntry, Incident, Balance, Txn, TxnDetail } from "./types";
+import { Zone, ZoneControls, SpoolStats, AuditEntry, Incident, Balance, Txn, TxnDetail, Reconciliation } from "./types";
 import { ConnBanner } from "./components/ConnBanner";
 import { BalancesTable } from "./components/BalancesTable";
 import { TransactionsTable } from "./components/TransactionsTable";
 import { IncidentsTable } from "./components/IncidentsTable";
 import { AuditTable } from "./components/AuditTable";
 import { TransferForm } from "./components/TransferForm";
+import { ReconciliationPanel } from "./components/ReconciliationPanel";
 
 function clsStatus(s: string) {
   const t = (s || "").toLowerCase();
@@ -41,6 +42,8 @@ export default function App() {
   const [controls, setControls] = useState<ZoneControls | null>(null);
   const [spool, setSpool] = useState<SpoolStats | null>(null);
   const [audit, setAudit] = useState<AuditEntry[]>([]);
+
+  const [reconciliation, setReconciliation] = useState<Reconciliation | "unavailable" | null>(null);
 
   const [incidents, setIncidents] = useState<Incident[]>([]);
   const [allIncidents, setAllIncidents] = useState<Incident[]>([]);
@@ -94,6 +97,7 @@ export default function App() {
       loadTxns(),
       loadAllIncidents(),
       loadZoneDrilldown(selectedZoneId),
+      loadReconciliation(),
     ]);
     const allFailed = results.every(r => r.status === "rejected");
     if (allFailed) {
@@ -101,6 +105,15 @@ export default function App() {
     } else {
       setConnStatus("connected");
       setLastUpdated(new Date());
+    }
+  }
+
+  async function loadReconciliation() {
+    try {
+      setReconciliation(await api<Reconciliation>("/v1/reconciliation"));
+    } catch (e: any) {
+      if (!String(e?.message).includes("not available")) throw e;
+      setReconciliation("unavailable");
     }
   }
 
@@ -513,6 +526,8 @@ export default function App() {
                   );
                 })}
               </div>
+
+              <ReconciliationPanel report={reconciliation} />
 
               <div className="formRow" style={{ marginTop: 12 }}>
                 <input className="input" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="actor" />

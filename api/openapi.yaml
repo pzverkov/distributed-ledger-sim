@@ -352,6 +352,31 @@ paths:
         "401":
           description: Unauthorized
 
+  /v1/reconciliation:
+    get:
+      summary: Last ledger reconciliation result per zone
+      responses:
+        "200":
+          description: Result of the last background check; checked_at is null before the first run
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checked_at, zones]
+                properties:
+                  checked_at: { type: string, format: date-time, nullable: true }
+                  zones:
+                    type: array
+                    items:
+                      type: object
+                      required: [zone_id, drift_accounts, unbalanced_transactions]
+                      properties:
+                        zone_id: { type: string }
+                        drift_accounts: { type: integer, minimum: 0 }
+                        unbalanced_transactions: { type: integer, minimum: 0 }
+        "501":
+          description: This backend has no reconciliation job
+
   /v1/zones/{zone_id}/audit:
     get:
       summary: List audit entries for a zone

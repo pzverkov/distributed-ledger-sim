@@ -3,6 +3,7 @@ pub mod audit;
 pub mod balances;
 pub mod controls;
 pub mod incidents;
+pub mod reconciliation;
 pub mod spool;
 pub mod transactions;
 pub mod transfers;

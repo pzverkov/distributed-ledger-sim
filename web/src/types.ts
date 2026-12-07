@@ -34,6 +34,11 @@ export type Incident = {
   detected_at: string;
 };
 
+export type Reconciliation = {
+  checked_at: string | null;
+  zones: { zone_id: string; drift_accounts: number; unbalanced_transactions: number }[];
+};
+
 export type Balance = { account_id: string; balance_units: number; updated_at: string };
 
 export type Txn = {

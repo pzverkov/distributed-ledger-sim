@@ -55,6 +55,7 @@ intentional ([ADR 0002](adr/0002-rust-reference-backend.md)).
 | Bounded, recycling DB connection pool | yes | yes |
 | Outbox/inbox/DLQ retention job | no | yes |
 | Continuous ledger reconciliation (balance/posting invariants) | no | yes |
+| `GET /v1/reconciliation` and the console panel | no (501) | yes |
 
 ## Observability (full parity)
 

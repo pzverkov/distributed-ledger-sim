@@ -69,4 +69,19 @@ sleep 2
 wait_for "no duplicate incident" \
   "SELECT count(*) FROM incidents WHERE related_txn_id='$TXN_ID'::uuid AND title='Large time transfer'" 1
 
+# reconciliation names the zone whose balance was tampered with. The job runs at
+# startup, so restart the backend to get a fresh report. Rust only.
+echo "tampering with one balance"
+psql_q "UPDATE balances SET balance_units = balance_units + 1 WHERE account_id='a'" >/dev/null
+docker compose -f "$COMPOSE_FILE" restart sim-rust >/dev/null 2>&1
+drift=""
+for _ in $(seq 1 60); do
+  drift="$(curl -s "$BASE_URL/v1/reconciliation" | python3 -c 'import sys,json;r=json.load(sys.stdin);print(next(z["drift_accounts"] for z in r["zones"] if z["zone_id"]=="zone-eu") if r["checked_at"] else "")' 2>/dev/null || true)"
+  [ -n "$drift" ] && break
+  sleep 0.5
+done
+psql_q "UPDATE balances SET balance_units = balance_units - 1 WHERE account_id='a'" >/dev/null
+[ "$drift" = 1 ] || { echo "FAIL: reconciliation drift for $ZONE - got '$drift', want '1'" >&2; exit 1; }
+echo "ok: reconciliation reports the drift"
+
 echo "e2e PASSED"

@@ -1,5 +1,8 @@
 use deadpool_postgres::Pool;
 use std::sync::Arc;
+use tokio::sync::RwLock;
+
+use crate::handlers::reconciliation::Report;
 
 #[derive(Clone)]
 pub struct AppState {
@@ -7,6 +10,8 @@ pub struct AppState {
     pub admin_key: Option<String>,
     pub registry: Arc<prometheus::Registry>,
     pub metrics: Arc<Metrics>,
+    /// Last result of the background reconciliation job.
+    pub reconciliation: Arc<RwLock<Report>>,
 }
 
 pub struct Metrics {
