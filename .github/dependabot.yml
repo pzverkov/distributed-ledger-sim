@@ -2,6 +2,9 @@ version: 2
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
+    groups:
+      actions:
+        patterns: ["*"]
     schedule:
       interval: "weekly"
       day: "monday"
@@ -33,7 +36,7 @@ updates:
       timezone: "Europe/Madrid"
 
   - package-ecosystem: "docker"
-    directory: "/infra"
+    directories: ["/go", "/rust/sim"]
     schedule:
       interval: "weekly"
       day: "monday"

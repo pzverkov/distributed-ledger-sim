@@ -15,8 +15,6 @@ jobs:
   go-vuln:
     name: Go govulncheck
     runs-on: ubuntu-latest
-    env:
-      GOFLAGS: -mod=mod
     strategy:
       fail-fast: false
       matrix:
@@ -24,8 +22,8 @@ jobs:
         # (We can add newer versions once they're available on GitHub-hosted runners.)
         go: [ '1.26.x' ]
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
           check-latest: true
@@ -49,10 +47,12 @@ jobs:
     name: Rust cargo-audit
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
+        with:
+          toolchain: "stable"
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust/sim
       - name: Install cargo-audit
@@ -62,7 +62,7 @@ jobs:
         run: cargo audit
       - name: Run tests
         working-directory: rust/sim
-        run: cargo test
+        run: cargo test --locked
 
   npm-audit:
     name: Web npm audit + build
@@ -71,14 +71,12 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          # No lockfile is committed in this repo, so dependency caching would fail.
-          # (If you add package-lock.json later, you can re-enable cache: npm.)
       - name: Install
-        run: npm install
+        run: npm ci
       - name: Audit (high and critical)
         run: npm audit --audit-level=high
       - name: Build

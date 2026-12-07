@@ -157,8 +157,8 @@ impl OutboxStore for PgStore {
             .await?;
 
         // Publish the batch concurrently so the broker acks overlap. Any failure
-        // returns early and rolls back, so the whole batch is retried and the
-        // msg id dedups whatever already reached the broker.
+        // returns early and rolls back, so the whole batch is retried. Repeats
+        // are absorbed by the consumer inbox (and by NATS within its dedup window).
         let publishes = rows.iter().map(|row| async move {
             let id: String = row.get("id");
             let payload: serde_json::Value = row.get("payload");

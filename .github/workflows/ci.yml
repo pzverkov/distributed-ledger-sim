@@ -13,8 +13,6 @@ jobs:
   go:
     name: Go build & test (${{ matrix.go }})
     runs-on: ubuntu-latest
-    env:
-      GOFLAGS: -mod=mod
     strategy:
       fail-fast: false
       matrix:
@@ -22,8 +20,8 @@ jobs:
         # (We can add newer versions once they're available on GitHub-hosted runners.)
         go: [ '1.26.x' ]
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-go@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
           check-latest: true
@@ -41,7 +39,7 @@ jobs:
         working-directory: go
         run: go vet ./...
       - name: Lint (golangci-lint)
-        uses: golangci/golangci-lint-action@v8
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: v2.12.2
           working-directory: go
@@ -56,12 +54,13 @@ jobs:
     name: Rust build & test
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: dtolnay/rust-toolchain@1.93
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@df2a88e9fe4098bad09cb42c3dec7187f15861fc # master
         with:
+          toolchain: "1.93"
           components: clippy, rustfmt
       - name: Cache cargo
-        uses: Swatinem/rust-cache@v2
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: rust/sim
       - name: Format check
@@ -69,16 +68,16 @@ jobs:
         run: cargo fmt --check
       - name: Clippy
         working-directory: rust/sim
-        run: cargo clippy --all-targets --features redpanda -- -D warnings
+        run: cargo clippy --locked --all-targets --features redpanda -- -D warnings
       - name: Test
         working-directory: rust/sim
-        run: cargo test
+        run: cargo test --locked
       - name: Test (redpanda feature)
         working-directory: rust/sim
-        run: cargo test --features redpanda
+        run: cargo test --locked --features redpanda
       - name: Build
         working-directory: rust/sim
-        run: cargo build --release
+        run: cargo build --locked --release
 
   web:
     name: Web build
@@ -87,22 +86,21 @@ jobs:
       run:
         working-directory: web
     steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
-          # Enable cache when a lockfile exists.
-      - run: npm install
+      - run: npm ci
       - run: npm run build
 
   contract-test:
     name: Contract tests (Schemathesis)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
-      - uses: docker/setup-buildx-action@v3
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build sim-go image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./go
           file: ./go/Dockerfile
@@ -111,7 +109,7 @@ jobs:
           cache-from: type=gha,scope=sim-go
           cache-to: type=gha,mode=max,scope=sim-go
       - name: Build sim-rust image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./rust/sim
           file: ./rust/sim/Dockerfile
@@ -155,7 +153,7 @@ jobs:
         if: failure()
         run: docker compose -f ci/docker-compose.test.yml logs --tail=200 sim-rust sim-go nats
       - name: Cache pip
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/pip
           key: pip-schemathesis-4.21.8
