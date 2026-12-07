@@ -30,6 +30,7 @@ func main() {
 		Addr:              ":" + cfg.Port,
 		Handler:           a.Router(),
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
 	}
 
 	go func() {

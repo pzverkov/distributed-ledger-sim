@@ -97,7 +97,7 @@ func handleReconciliation(w http.ResponseWriter, _ *http.Request) {
 func (a *API) handleListZones(w http.ResponseWriter, r *http.Request) {
 	zones, err := a.led.ListZones(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"zones": zones})
@@ -167,7 +167,7 @@ func (a *API) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "zone blocked", http.StatusServiceUnavailable)
 			return
 		}
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 
@@ -187,7 +187,7 @@ func (a *API) handleListBalances(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.led.ListBalances(r.Context(), limit)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"balances": rows})
@@ -202,7 +202,7 @@ func (a *API) handleListTransactions(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.led.ListTransactions(r.Context(), limit)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"transactions": rows})
@@ -212,7 +212,7 @@ func (a *API) handleGetTransaction(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "transaction_id")
 	t, err := a.led.GetTransaction(r.Context(), id)
 	if err != nil {
-		http.Error(w, err.Error(), 404)
+		fail(w, err, 404)
 		return
 	}
 	writeJSON(w, 200, t)
@@ -236,7 +236,7 @@ func (a *API) handleSetZoneStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	z, err := a.led.SetZoneStatus(r.Context(), zoneID, req.Status, actorFromRequest(r), req.Reason)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, z)
@@ -246,7 +246,7 @@ func (a *API) handleListIncidentsByZone(w http.ResponseWriter, r *http.Request) 
 	zoneID := chi.URLParam(r, "zone_id")
 	inc, err := a.led.ListIncidentsByZone(r.Context(), zoneID)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"incidents": inc})
@@ -261,7 +261,7 @@ func (a *API) handleListRecentIncidents(w http.ResponseWriter, r *http.Request) 
 	}
 	inc, err := a.led.ListRecentIncidents(r.Context(), limit)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"incidents": inc})
@@ -271,7 +271,7 @@ func (a *API) handleGetIncident(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "incident_id")
 	inc, err := a.led.GetIncident(r.Context(), id)
 	if err != nil {
-		http.Error(w, err.Error(), 404)
+		fail(w, err, 404)
 		return
 	}
 	writeJSON(w, 200, inc)
@@ -283,7 +283,7 @@ func (a *API) handleGetZoneControls(w http.ResponseWriter, r *http.Request) {
 	zoneID := chi.URLParam(r, "zone_id")
 	c, err := a.led.GetZoneControls(r.Context(), zoneID)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, c)
@@ -309,7 +309,7 @@ func (a *API) handleSetZoneControls(w http.ResponseWriter, r *http.Request) {
 	}
 	c, err := a.led.SetZoneControls(r.Context(), zoneID, req.WritesBlocked, req.CrossZoneThrottle, req.SpoolEnabled, actorFromRequest(r), req.Reason)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, c)
@@ -319,7 +319,7 @@ func (a *API) handleGetSpoolStats(w http.ResponseWriter, r *http.Request) {
 	zoneID := chi.URLParam(r, "zone_id")
 	s, err := a.led.GetSpoolStats(r.Context(), zoneID)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, s)
@@ -343,7 +343,7 @@ func (a *API) handleReplaySpool(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := a.led.ReplaySpool(r.Context(), zoneID, req.Limit, actorFromRequest(r), req.Reason)
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		fail(w, err, http.StatusConflict)
 		return
 	}
 	writeJSON(w, 200, res)
@@ -359,7 +359,7 @@ func (a *API) handleListAudit(w http.ResponseWriter, r *http.Request) {
 	}
 	entries, err := a.led.ListAuditForZone(r.Context(), zoneID, limit)
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"audit": entries})
@@ -394,7 +394,7 @@ func (a *API) handleIncidentAction(w http.ResponseWriter, r *http.Request) {
 		Reason:   req.Reason,
 	})
 	if err != nil {
-		http.Error(w, err.Error(), http.StatusConflict)
+		fail(w, err, http.StatusConflict)
 		return
 	}
 	writeJSON(w, 200, out)
@@ -403,7 +403,7 @@ func (a *API) handleIncidentAction(w http.ResponseWriter, r *http.Request) {
 func (a *API) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	snap, err := a.led.Snapshot(r.Context())
 	if err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, snap)
@@ -416,7 +416,7 @@ func (a *API) handleRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.led.Restore(r.Context(), snap); err != nil {
-		http.Error(w, err.Error(), 500)
+		fail(w, err, 500)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"status": "ok"})
