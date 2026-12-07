@@ -49,4 +49,14 @@ code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/v1/transfers" 
   -d '{"request_id":"empty-account","from_account":"","to_account":"","amount_units":1,"zone_id":"zone-eu"}')"
 [ "$code" = 400 ] || { echo "FAIL: transfer with empty accounts returned $code" >&2; exit 1; }
 echo "ok: empty accounts rejected"
+# a partial controls update leaves the other settings alone
+controls() { # <json body>
+  curl -fsS -X POST "$BASE_URL/v1/zones/zone-eu/controls" -H 'Content-Type: application/json' -H "X-Admin-Key: $ADMIN_KEY" -d "$1"
+}
+controls '{"writes_blocked":true,"cross_zone_throttle":40,"spool_enabled":true}' >/dev/null
+after="$(controls '{"cross_zone_throttle":70}')"
+controls '{"writes_blocked":false,"cross_zone_throttle":100,"spool_enabled":false}' >/dev/null
+echo "$after" | python3 -c "import sys,json;c=json.load(sys.stdin);sys.exit(0 if (c['writes_blocked'], c['cross_zone_throttle'], c['spool_enabled']) == (True, 70, True) else 1)" ||
+  { echo "FAIL: partial update changed omitted controls: $after" >&2; exit 1; }
+echo "ok: partial controls update keeps the rest"
 echo "ok: incident actions on $BASE_URL"

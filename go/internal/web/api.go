@@ -290,9 +290,9 @@ func (a *API) handleGetZoneControls(w http.ResponseWriter, r *http.Request) {
 }
 
 type SetZoneControlsRequest struct {
-	WritesBlocked     bool   `json:"writes_blocked"`
-	CrossZoneThrottle int    `json:"cross_zone_throttle"`
-	SpoolEnabled      bool   `json:"spool_enabled"`
+	WritesBlocked     *bool  `json:"writes_blocked"` // omitted fields keep their value
+	CrossZoneThrottle *int   `json:"cross_zone_throttle"`
+	SpoolEnabled      *bool  `json:"spool_enabled"`
 	Reason            string `json:"reason"`
 }
 

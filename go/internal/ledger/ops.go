@@ -37,8 +37,8 @@ func (l *Ledger) GetZoneControls(ctx context.Context, zoneID string) (*ZoneContr
 	return l.GetZoneControls(ctx, zoneID)
 }
 
-func (l *Ledger) SetZoneControls(ctx context.Context, zoneID string, writesBlocked bool, crossZoneThrottle int, spoolEnabled bool, actor, reason string) (*ZoneControls, error) {
-	if crossZoneThrottle < 0 || crossZoneThrottle > 100 {
+func (l *Ledger) SetZoneControls(ctx context.Context, zoneID string, setBlocked *bool, setThrottle *int, setSpool *bool, actor, reason string) (*ZoneControls, error) {
+	if setThrottle != nil && (*setThrottle < 0 || *setThrottle > 100) {
 		return nil, UserError("invalid cross_zone_throttle")
 	}
 
@@ -54,13 +54,15 @@ func (l *Ledger) SetZoneControls(ctx context.Context, zoneID string, writesBlock
 	var c ZoneControls
 	err = tx.QueryRow(ctx, `
     UPDATE zone_controls
-    SET writes_blocked=$2, cross_zone_throttle=$3, spool_enabled=$4, updated_at=now()
+    SET writes_blocked=COALESCE($2, writes_blocked), cross_zone_throttle=COALESCE($3, cross_zone_throttle), spool_enabled=COALESCE($4, spool_enabled), updated_at=now()
     WHERE zone_id=$1
     RETURNING zone_id, writes_blocked, cross_zone_throttle, spool_enabled, updated_at
-  `, zoneID, writesBlocked, crossZoneThrottle, spoolEnabled).Scan(&c.ZoneID, &c.WritesBlocked, &c.CrossZoneThrottle, &c.SpoolEnabled, &c.UpdatedAt)
+  `, zoneID, setBlocked, setThrottle, setSpool).Scan(&c.ZoneID, &c.WritesBlocked, &c.CrossZoneThrottle, &c.SpoolEnabled, &c.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
+	// Audit and incidents record the resulting state, not the request.
+	writesBlocked, crossZoneThrottle, spoolEnabled := c.WritesBlocked, c.CrossZoneThrottle, c.SpoolEnabled
 
 	_, err = tx.Exec(ctx, `
     INSERT INTO audit_log(actor,action,target_type,target_id,reason,details)

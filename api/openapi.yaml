@@ -584,6 +584,7 @@ components:
 
     ZoneControlsUpdate:
       type: object
+      description: Omitted fields keep their current value.
       properties:
         writes_blocked: { type: boolean }
         cross_zone_throttle: { type: integer, minimum: 0, maximum: 100 }
