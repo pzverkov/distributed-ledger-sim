@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Security
+- Update serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650)
 - The Rust backend rejects transfers with an empty account id
 - The Go backend caps request bodies, bounds slow uploads and no longer returns database error text
 
