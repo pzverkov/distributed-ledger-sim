@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Reconciliation panel in the console and `GET /v1/reconciliation` on the Rust backend; Go reports it as not available
 - Releases carry binaries, the web console, CycloneDX SBOMs and build attestations (docs/RELEASING.md)
 
 ### Security

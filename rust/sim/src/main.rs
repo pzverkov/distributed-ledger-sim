@@ -9,7 +9,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
 use time_ledger_sim_rust::handlers::{
-    admin, audit, balances, controls, incidents, spool, transactions, transfers, zones,
+    admin, audit, balances, controls, incidents, reconciliation, spool, transactions, transfers,
+    zones,
 };
 use time_ledger_sim_rust::messaging::broker::{
     EventConsumer, EventHandler, EventPublisher, SUBJECT_TRANSFER_POSTED,
@@ -265,10 +266,12 @@ async fn main() {
     // Continuous ledger reconciliation: re-derive balances from the immutable
     // postings and flag any drift, plus any transaction whose postings do not
     // net to zero. Read-only; runs regardless of broker. Exposes gauges so drift
-    // is alertable, and logs a warning when nonzero.
+    // is alertable, keeps the per-zone report for the API, and warns when nonzero.
+    let reconciliation = Arc::new(tokio::sync::RwLock::new(reconciliation::Report::default()));
     {
         let pool = pool.clone();
         let cancel = cancel.clone();
+        let report_slot = reconciliation.clone();
         let drift_gauge = metrics_state.ledger_balance_drift_accounts.clone();
         let unbalanced_gauge = metrics_state.ledger_unbalanced_transactions.clone();
         tokio::spawn(async move {
@@ -279,30 +282,12 @@ async fn main() {
                     _ = cancel.cancelled() => return,
                     _ = interval.tick() => {
                         let Ok(client) = pool.get().await else { continue };
-                        let drift: i64 = match client
-                            .query_one(
-                                "SELECT COUNT(*)::bigint FROM balances b \
-                                 LEFT JOIN (SELECT account_id, SUM(CASE direction WHEN 'CREDIT' THEN amount_units ELSE -amount_units END) AS net \
-                                            FROM postings GROUP BY account_id) p ON p.account_id = b.account_id \
-                                 WHERE b.balance_units <> COALESCE(p.net, 0)",
-                                &[],
-                            )
-                            .await
-                        {
-                            Ok(r) => r.get(0),
-                            Err(e) => { warn!(error = %e, "reconciliation balance query failed"); continue; }
+                        let report = match reconciliation::check(&client).await {
+                            Ok(r) => r,
+                            Err(e) => { warn!(error = %e, "reconciliation query failed"); continue; }
                         };
-                        let unbalanced: i64 = match client
-                            .query_one(
-                                "SELECT COUNT(*)::bigint FROM (SELECT txn_id FROM postings GROUP BY txn_id \
-                                 HAVING SUM(CASE direction WHEN 'CREDIT' THEN amount_units ELSE -amount_units END) <> 0) t",
-                                &[],
-                            )
-                            .await
-                        {
-                            Ok(r) => r.get(0),
-                            Err(e) => { warn!(error = %e, "reconciliation transaction query failed"); continue; }
-                        };
+                        let drift: i64 = report.zones.iter().map(|z| z.drift_accounts).sum();
+                        let unbalanced: i64 = report.zones.iter().map(|z| z.unbalanced_transactions).sum();
                         drift_gauge.set(drift);
                         unbalanced_gauge.set(unbalanced);
                         if drift > 0 || unbalanced > 0 {
@@ -310,6 +295,7 @@ async fn main() {
                         } else {
                             tracing::debug!("ledger reconciliation ok");
                         }
+                        *report_slot.write().await = report;
                     }
                 }
             }
@@ -321,6 +307,7 @@ async fn main() {
         admin_key,
         registry,
         metrics: metrics_state,
+        reconciliation,
     };
 
     // Per-client rate limit on the public write path (0 disables; see config).
@@ -345,6 +332,10 @@ async fn main() {
         .route("/metrics", get(admin::metrics))
         .route("/v1/version", get(admin::version))
         .route("/v1/zones", get(zones::list_zones))
+        .route(
+            "/v1/reconciliation",
+            get(reconciliation::get_reconciliation),
+        )
         .route(
             "/v1/transfers",
             post(transfers::create_transfer).layer(middleware::from_fn_with_state(

@@ -30,6 +30,8 @@ func (a *API) RegisterRoutes(r chi.Router) {
 	r.Get("/v1/version", a.handleVersion)
 
 	r.Get("/v1/zones", a.handleListZones)
+	// The reconciliation job exists only in the Rust reference backend (ADR 0002).
+	r.Get("/v1/reconciliation", handleReconciliation)
 
 	// Rate-limit the public write path (per-client token bucket).
 	r.With(a.rl.middleware).Post("/v1/transfers", a.handleCreateTransfer)
@@ -86,6 +88,10 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("content-type", "application/json")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func handleReconciliation(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "reconciliation not available on this backend", "code": "not_available"})
 }
 
 func (a *API) handleListZones(w http.ResponseWriter, r *http.Request) {
