@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Releases carry binaries, the web console, CycloneDX SBOMs and build attestations (docs/RELEASING.md)
+
+### Security
+- Pin GitHub Actions by commit and container base images by digest
+- CI, audits and the dashboard build install from the committed lockfiles
+
 ## [0.7.1] - 2026-12-07
 
 Updates three Rust crates to patched versions and lifts the Rust outbox drain rate from 200 to about 9000 events/s. 0.7.0 shipped with the unpatched crates, so upgrade.
