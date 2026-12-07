@@ -585,13 +585,6 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 			sev, _ := m["severity"].(string)
 			st, _ := m["status"].(string)
 			title, _ := m["title"].(string)
-			relAny := m["related_txn_id"]
-			var rel *string
-			if relAny != nil {
-				if rs, ok := relAny.(string); ok && rs != "" {
-					rel = &rs
-				}
-			}
 			details := m["details"]
 			if zid == "" || title == "" {
 				continue
@@ -603,13 +596,9 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 				st = "OPEN"
 			}
 			b, _ := json.Marshal(details)
-			if rel != nil {
-				_, _ = tx.Exec(ctx, `INSERT INTO incidents(zone_id,related_txn_id,severity,status,title,details) VALUES($1,$2::uuid,$3,$4,$5,$6::jsonb)`,
-					zid, *rel, sev, st, title, string(b))
-			} else {
-				_, _ = tx.Exec(ctx, `INSERT INTO incidents(zone_id,severity,status,title,details) VALUES($1,$2,$3,$4,$5::jsonb)`,
-					zid, sev, st, title, string(b))
-			}
+			// Restore resets transaction history, so no incident can keep its link.
+			_, _ = tx.Exec(ctx, `INSERT INTO incidents(zone_id,severity,status,title,details) VALUES($1,$2,$3,$4,$5::jsonb)`,
+				zid, sev, st, title, string(b))
 		}
 	}
 

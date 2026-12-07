@@ -336,6 +336,23 @@ export default function App() {
     }
   }
 
+  async function tickStep(step: string, done: boolean) {
+    if (!incidentManage) return;
+    setBusy(true);
+    try {
+      setIncidentManage(await api<Incident>(`/v1/incidents/${incidentManage.id}/action`, {
+        method: "POST",
+        headers: opsHeaders(),
+        body: { action: done ? "CHECK_STEP" : "UNCHECK_STEP", step, reason },
+      }));
+      await Promise.all([loadAllIncidents(), loadZoneDrilldown(selectedZoneId)]);
+    } catch (e: any) {
+      toast("Checklist update failed", String(e?.message || e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function incidentAction(action: "ACK" | "ASSIGN" | "RESOLVE") {
     if (!incidentManage) return;
     setBusy(true);
@@ -733,6 +750,18 @@ export default function App() {
           <div className="small" style={{ marginBottom: 10 }}>
             {incidentManage.title} | <span className="mono">{incidentManage.status}</span> | <span className="mono">{incidentManage.zone_id}</span>
           </div>
+
+          {Array.isArray(incidentManage.details?.checklist) ? (
+            <fieldset style={{ border: 0, padding: 0, margin: "0 0 10px" }}>
+              <legend className="small">Runbook</legend>
+              {incidentManage.details.checklist.map((s: { id: string; label: string; done: boolean; by?: string }) => (
+                <label key={s.id} style={{ display: "flex", gap: 8, padding: "4px 0" }}>
+                  <input type="checkbox" checked={s.done} disabled={busy} onChange={(e) => tickStep(s.id, e.target.checked)} />
+                  <span>{s.label}{s.done && s.by ? <span className="small"> ({s.by})</span> : null}</span>
+                </label>
+              ))}
+            </fieldset>
+          ) : null}
 
           <div className="formRow" style={{ marginBottom: 10 }}>
             <input className="input" value={incidentAssignee} onChange={(e) => setIncidentAssignee(e.target.value)} placeholder="assignee (optional)" />

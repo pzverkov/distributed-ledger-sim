@@ -215,7 +215,7 @@ impl FraudStore for PgStore {
         }
         if let Some(inc) = incident {
             tx.execute(
-                "INSERT INTO incidents(zone_id, related_txn_id, severity, title, details) VALUES($1, $2::text::uuid, 'WARN', 'Large time transfer', jsonb_build_object('amount_units',$3::bigint,'rule','large_transfer'))",
+                "INSERT INTO incidents(zone_id, related_txn_id, severity, title, details) VALUES($1, $2::text::uuid, 'WARN', 'Large time transfer', jsonb_build_object('amount_units',$3::bigint,'rule','large_transfer','checklist','[{\"id\":\"confirm-amount\",\"label\":\"Confirm the amount with the sender\",\"done\":false},{\"id\":\"review-history\",\"label\":\"Review recent transfers on both accounts\",\"done\":false},{\"id\":\"decide\",\"label\":\"Hold the account or clear the alert\",\"done\":false}]'::jsonb))",
                 &[&inc.zone_id, &inc.txn_id, &inc.amount_units],
             )
             .await?;
