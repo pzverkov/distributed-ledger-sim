@@ -118,7 +118,7 @@ pub async fn snapshot(
     let mut snap = json!({
         "version": "v2",
         "created_at": fmt_rfc3339(time::OffsetDateTime::now_utc()),
-        "note": "Restore resets transaction history; balances/incidents/controls/spool/audit are restored.",
+        "note": "Restore replaces transaction history with an opening entry; balances/incidents/controls/spool/audit are restored.",
     });
 
     // zones
@@ -187,6 +187,18 @@ pub async fn snapshot(
 
     Ok(Json(snap))
 }
+
+const OPENING_ENTRY: &str = "
+WITH t AS (
+    INSERT INTO transactions(request_id, payload_hash, from_account, to_account, amount_units, zone_id)
+    SELECT 'restore-' || gen_random_uuid(), 'restore', 'opening-balances', 'opening-balances',
+           GREATEST(SUM(GREATEST(balance_units, 0)), 1)::bigint, (SELECT id FROM zones ORDER BY id LIMIT 1)
+    FROM balances WHERE balance_units <> 0 HAVING COUNT(*) > 0
+    RETURNING id
+)
+INSERT INTO postings(txn_id, account_id, direction, amount_units)
+SELECT t.id, b.account_id, CASE WHEN b.balance_units > 0 THEN 'CREDIT' ELSE 'DEBIT' END, ABS(b.balance_units)
+FROM t, balances b WHERE b.balance_units <> 0";
 
 pub async fn restore(
     State(st): State<AppState>,
@@ -285,6 +297,10 @@ pub async fn restore(
             tx.execute("INSERT INTO balances(account_id,balance_units,updated_at) VALUES($1,$2,now()) ON CONFLICT (account_id) DO UPDATE SET balance_units=EXCLUDED.balance_units, updated_at=now()", &[&id, &bal]).await?;
         }
     }
+
+    // Transaction history is not in the snapshot. One opening entry carries the balances,
+    // so they still reconcile; it only balances if the snapshot was consistent.
+    tx.execute(OPENING_ENTRY, &[]).await?;
 
     // incidents
     if let Some(ins) = snap.get("incidents").and_then(|v| v.as_array()) {
