@@ -263,18 +263,35 @@ func (l *Ledger) ListAuditForZone(ctx context.Context, zoneID string, limit int)
 }
 
 type IncidentAction struct {
-	Action   string `json:"action"` // ACK|ASSIGN|RESOLVE
+	Action   string `json:"action"` // ACK|ASSIGN|RESOLVE|CHECK_STEP|UNCHECK_STEP
+	Step     string `json:"step"`
 	Assignee string `json:"assignee"`
 	Note     string `json:"note"`
 	Actor    string `json:"actor"`
 	Reason   string `json:"reason"`
 }
 
+// setStep ticks or unticks one checklist step; false if the incident has no such step.
+func setStep(details map[string]any, in IncidentAction) bool {
+	list, _ := details["checklist"].([]any)
+	for _, item := range list {
+		if step, ok := item.(map[string]any); ok && step["id"] == in.Step {
+			step["done"] = in.Action == "CHECK_STEP"
+			step["by"] = in.Actor
+			step["at"] = time.Now().UTC().Format(time.RFC3339Nano)
+			return true
+		}
+	}
+	return false
+}
+
 func (l *Ledger) ApplyIncidentAction(ctx context.Context, incidentID string, in IncidentAction) (*Incident, error) {
 	if in.Actor == "" {
 		return nil, fmt.Errorf("actor required")
 	}
-	if in.Action != "ACK" && in.Action != "ASSIGN" && in.Action != "RESOLVE" {
+	switch in.Action {
+	case "ACK", "ASSIGN", "RESOLVE", "CHECK_STEP", "UNCHECK_STEP":
+	default:
 		return nil, fmt.Errorf("invalid action")
 	}
 	if in.Action == "ASSIGN" && in.Assignee == "" {
@@ -287,8 +304,13 @@ func (l *Ledger) ApplyIncidentAction(ctx context.Context, incidentID string, in 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	inc, err := l.GetIncident(ctx, incidentID)
-	if err != nil {
+	// Lock the row: details is rewritten whole, so concurrent actions must queue.
+	var inc Incident
+	var current []byte
+	if err := tx.QueryRow(ctx, `SELECT status, details FROM incidents WHERE id=$1::uuid FOR UPDATE`, incidentID).Scan(&inc.Status, &current); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(current, &inc.Details); err != nil {
 		return nil, err
 	}
 
@@ -305,6 +327,9 @@ func (l *Ledger) ApplyIncidentAction(ctx context.Context, incidentID string, in 
 		notes, _ := d["notes"].([]any)
 		entry := map[string]any{"at": time.Now().UTC().Format(time.RFC3339Nano), "actor": in.Actor, "note": in.Note, "action": in.Action}
 		d["notes"] = append(notes, entry)
+	}
+	if (in.Action == "CHECK_STEP" || in.Action == "UNCHECK_STEP") && !setStep(d, in) {
+		return nil, fmt.Errorf("unknown checklist step")
 	}
 	detailsBytes, _ := json.Marshal(d)
 
@@ -333,8 +358,8 @@ func (l *Ledger) ApplyIncidentAction(ctx context.Context, incidentID string, in 
 
 	_, err = tx.Exec(ctx, `
     INSERT INTO audit_log(actor,action,target_type,target_id,reason,details)
-    VALUES($1,$2,'incident',$3,$4, jsonb_build_object('assignee',$5::text,'note',$6::text,'status',$7::text))
-  `, in.Actor, "INCIDENT_"+in.Action, incidentID, in.Reason, in.Assignee, in.Note, newStatus)
+    VALUES($1,$2,'incident',$3,$4, jsonb_build_object('assignee',$5::text,'note',$6::text,'status',$7::text,'step',$8::text))
+  `, in.Actor, "INCIDENT_"+in.Action, incidentID, in.Reason, in.Assignee, in.Note, newStatus, in.Step)
 	if err != nil {
 		return nil, err
 	}

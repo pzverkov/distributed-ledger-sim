@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Incident ACK, assign and resolve on the Rust backend returned 500
+- Snapshot restore returned 500 when the snapshot held incidents (Go and Rust)
+- Concurrent actions on one incident could drop each other's notes
+
 ### Added
+- Large-transfer incidents carry a runbook checklist; each tick records the operator in the audit log
 - Reconciliation panel in the console and `GET /v1/reconciliation` on the Rust backend; Go reports it as not available
 - Releases carry binaries, the web console, CycloneDX SBOMs and build attestations (docs/RELEASING.md)
 

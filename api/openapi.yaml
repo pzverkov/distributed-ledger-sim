@@ -565,7 +565,8 @@ components:
     IncidentActionRequest:
       type: object
       properties:
-        action: { type: string, enum: [ACK, ASSIGN, RESOLVE] }
+        action: { type: string, enum: [ACK, ASSIGN, RESOLVE, CHECK_STEP, UNCHECK_STEP] }
+        step: { type: string, description: "Checklist step id from details.checklist, for CHECK_STEP and UNCHECK_STEP" }
         assignee: { type: string }
         note: { type: string }
         reason: { type: string }

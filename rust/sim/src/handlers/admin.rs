@@ -296,14 +296,9 @@ pub async fn restore(
             }
             let sev = i.get("severity").and_then(|v| v.as_str()).unwrap_or("INFO");
             let st = i.get("status").and_then(|v| v.as_str()).unwrap_or("OPEN");
-            let rel = i.get("related_txn_id").and_then(|v| v.as_str());
             let details = i.get("details").unwrap_or(&serde_json::Value::Null);
-            let details_str = serde_json::to_string(details).unwrap_or_default();
-            if let Some(r) = rel {
-                tx.execute("INSERT INTO incidents(zone_id,related_txn_id,severity,status,title,details) VALUES($1,$2::text::uuid,$3,$4,$5,$6::jsonb)", &[&zid, &r, &sev, &st, &title, &details_str]).await?;
-            } else {
-                tx.execute("INSERT INTO incidents(zone_id,severity,status,title,details) VALUES($1,$2,$3,$4,$5::jsonb)", &[&zid, &sev, &st, &title, &details_str]).await?;
-            }
+            // Restore resets transaction history, so no incident can keep its link.
+            tx.execute("INSERT INTO incidents(zone_id,severity,status,title,details) VALUES($1,$2,$3,$4,$5)", &[&zid, &sev, &st, &title, details]).await?;
         }
     }
 
@@ -325,10 +320,9 @@ pub async fn restore(
                 .unwrap_or("PENDING");
             let fail = s.get("fail_reason").and_then(|v| v.as_str());
             let meta = s.get("metadata").unwrap_or(&serde_json::Value::Null);
-            let meta_str = serde_json::to_string(meta).unwrap_or_default();
             tx.execute(
-                "INSERT INTO spooled_transfers(request_id,payload_hash,from_account,to_account,amount_units,zone_id,metadata,status,fail_reason,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9,now()) ON CONFLICT (request_id) DO NOTHING",
-                &[&req, &ph, &from, &to, &amt, &zid, &meta_str, &st, &fail],
+                "INSERT INTO spooled_transfers(request_id,payload_hash,from_account,to_account,amount_units,zone_id,metadata,status,fail_reason,updated_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now()) ON CONFLICT (request_id) DO NOTHING",
+                &[&req, &ph, &from, &to, &amt, &zid, meta, &st, &fail],
             ).await?;
         }
     }
@@ -345,10 +339,9 @@ pub async fn restore(
             }
             let reason = a.get("reason").and_then(|v| v.as_str());
             let details = a.get("details").unwrap_or(&serde_json::Value::Null);
-            let details_str = serde_json::to_string(details).unwrap_or_default();
             tx.execute(
-                "INSERT INTO audit_log(actor,action,target_type,target_id,reason,details,created_at) VALUES($1,$2,$3,$4,$5,$6::jsonb,now())",
-                &[&actor, &action, &tt, &tid, &reason, &details_str],
+                "INSERT INTO audit_log(actor,action,target_type,target_id,reason,details,created_at) VALUES($1,$2,$3,$4,$5,$6,now())",
+                &[&actor, &action, &tt, &tid, &reason, details],
             ).await?;
         }
     }

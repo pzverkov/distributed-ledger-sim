@@ -91,6 +91,9 @@ pub struct IncidentActionRequest {
     pub note: String,
     #[serde(default)]
     pub reason: String,
+    /// Checklist step id, for CHECK_STEP and UNCHECK_STEP.
+    #[serde(default)]
+    pub step: String,
 }
 
 pub async fn apply_incident_action(
@@ -100,9 +103,9 @@ pub async fn apply_incident_action(
     Json(req): Json<IncidentActionRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let actor = admin::authenticate_operator(&st, &headers)?;
-    if req.action != "ACK" && req.action != "ASSIGN" && req.action != "RESOLVE" {
+    if !["ACK", "ASSIGN", "RESOLVE", "CHECK_STEP", "UNCHECK_STEP"].contains(&req.action.as_str()) {
         return Err(AppError::BadRequest(
-            "action must be ACK, ASSIGN, or RESOLVE".into(),
+            "action must be ACK, ASSIGN, RESOLVE, CHECK_STEP, or UNCHECK_STEP".into(),
         ));
     }
     if req.action == "ASSIGN" && req.assignee.is_empty() {
@@ -112,10 +115,10 @@ pub async fn apply_incident_action(
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
 
-    // fetch current incident
+    // Lock the row: details is rewritten whole, so concurrent actions must queue.
     let current = tx
         .query_one(
-            "SELECT id::text, zone_id, severity, status, title, details, detected_at FROM incidents WHERE id=$1::text::uuid",
+            "SELECT id::text, zone_id, severity, status, title, details, detected_at FROM incidents WHERE id=$1::text::uuid FOR UPDATE",
             &[&incident_id],
         )
         .await
@@ -152,24 +155,34 @@ pub async fn apply_incident_action(
             .map(|m| m.insert("notes".into(), json!(notes)));
     }
 
+    if req.action.ends_with("_STEP") {
+        let step = details
+            .get_mut("checklist")
+            .and_then(|list| list.as_array_mut())
+            .and_then(|list| list.iter_mut().find(|s| s["id"] == req.step.as_str()))
+            .ok_or_else(|| AppError::BadRequest("unknown checklist step".into()))?;
+        step["done"] = json!(req.action == "CHECK_STEP");
+        step["by"] = json!(actor);
+        step["at"] = json!(fmt_rfc3339(time::OffsetDateTime::now_utc()));
+    }
+
     let new_status = match req.action.as_str() {
         "ACK" => "ACK",
         "RESOLVE" => "RESOLVED",
         _ => current.get::<_, &str>("status"),
     };
 
-    let details_str = serde_json::to_string(&details).unwrap();
     let updated = tx
         .query_one(
             "UPDATE incidents SET status=$2, details=$3::jsonb WHERE id=$1::text::uuid RETURNING id::text, zone_id, severity, status, title, details, detected_at",
-            &[&incident_id, &new_status, &details_str],
+            &[&incident_id, &new_status, &details],
         )
         .await?;
 
     let audit_action = format!("INCIDENT_{}", req.action);
     tx.execute(
-        "INSERT INTO audit_log(actor,action,target_type,target_id,reason,details) VALUES($1,$2,'incident',$3,$4, jsonb_build_object('assignee',$5::text,'note',$6::text,'status',$7::text))",
-        &[&actor, &audit_action, &incident_id, &req.reason, &req.assignee, &req.note, &new_status],
+        "INSERT INTO audit_log(actor,action,target_type,target_id,reason,details) VALUES($1,$2,'incident',$3,$4, jsonb_build_object('assignee',$5::text,'note',$6::text,'status',$7::text,'step',$8::text))",
+        &[&actor, &audit_action, &incident_id, &req.reason, &req.assignee, &req.note, &new_status, &req.step],
     ).await?;
 
     tx.commit().await?;

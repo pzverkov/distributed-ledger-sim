@@ -366,7 +366,8 @@ func (a *API) handleListAudit(w http.ResponseWriter, r *http.Request) {
 }
 
 type IncidentActionRequest struct {
-	Action   string `json:"action"` // ACK|ASSIGN|RESOLVE
+	Action   string `json:"action"` // ACK|ASSIGN|RESOLVE|CHECK_STEP|UNCHECK_STEP
+	Step     string `json:"step"`
 	Assignee string `json:"assignee"`
 	Note     string `json:"note"`
 	Reason   string `json:"reason"`
@@ -386,6 +387,7 @@ func (a *API) handleIncidentAction(w http.ResponseWriter, r *http.Request) {
 
 	out, err := a.led.ApplyIncidentAction(r.Context(), id, ledger.IncidentAction{
 		Action:   req.Action,
+		Step:     req.Step,
 		Assignee: req.Assignee,
 		Note:     req.Note,
 		Actor:    actorFromRequest(r),
