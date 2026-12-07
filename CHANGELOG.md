@@ -7,10 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-07
+
+Fixes incident actions and snapshot restore, patches serde_json and hardens request handling, so upgrade. Operators gain runbook checklists plus a ledger reconciliation panel.
+
+### Upgrade notes
+- Zone controls updates keep every setting you omit. Send a field explicitly to reset it.
+- Rust rejects transfers with an empty account id.
+- Go limits request bodies to 1 MiB (32 MiB for snapshot restore) and answers internal failures without database detail.
+
 ### Security
 - Update serde_json 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650)
 - The Rust backend rejects transfers with an empty account id
 - The Go backend caps request bodies, bounds slow uploads and no longer returns database error text
+- Pin GitHub Actions by commit and container base images by digest
+- CI, audits and the dashboard build install from the committed lockfiles
 
 ### Fixed
 - A partial zone controls update keeps the omitted settings; it used to reset them and could unblock writes
@@ -23,9 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reconciliation panel in the console and `GET /v1/reconciliation` on the Rust backend; Go reports it as not available
 - Releases carry binaries, the web console, CycloneDX SBOMs and build attestations (docs/RELEASING.md)
 
-### Security
-- Pin GitHub Actions by commit and container base images by digest
-- CI, audits and the dashboard build install from the committed lockfiles
+### Known issues
+- Snapshot restore resets transaction history but keeps balances, so reconciliation reports drift after a restore
 
 ## [0.7.1] - 2026-12-07
 
