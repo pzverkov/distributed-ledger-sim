@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -40,7 +39,7 @@ func (l *Ledger) GetZoneControls(ctx context.Context, zoneID string) (*ZoneContr
 
 func (l *Ledger) SetZoneControls(ctx context.Context, zoneID string, writesBlocked bool, crossZoneThrottle int, spoolEnabled bool, actor, reason string) (*ZoneControls, error) {
 	if crossZoneThrottle < 0 || crossZoneThrottle > 100 {
-		return nil, fmt.Errorf("invalid cross_zone_throttle")
+		return nil, UserError("invalid cross_zone_throttle")
 	}
 
 	tx, err := l.db.BeginTx(ctx, pgx.TxOptions{})
@@ -137,7 +136,7 @@ func (l *Ledger) ReplaySpool(ctx context.Context, zoneID string, limit int, acto
 		return nil, err
 	}
 	if status == "DOWN" || c.WritesBlocked || c.CrossZoneThrottle == 0 {
-		return nil, fmt.Errorf("zone not ready for replay")
+		return nil, UserError("zone not ready for replay")
 	}
 
 	rows, err := l.db.Query(ctx, `
@@ -262,6 +261,11 @@ func (l *Ledger) ListAuditForZone(ctx context.Context, zoneID string, limit int)
 	return out, rows.Err()
 }
 
+// UserError is a rejection whose text is safe to show the caller.
+type UserError string
+
+func (e UserError) Error() string { return string(e) }
+
 type IncidentAction struct {
 	Action   string `json:"action"` // ACK|ASSIGN|RESOLVE|CHECK_STEP|UNCHECK_STEP
 	Step     string `json:"step"`
@@ -287,15 +291,15 @@ func setStep(details map[string]any, in IncidentAction) bool {
 
 func (l *Ledger) ApplyIncidentAction(ctx context.Context, incidentID string, in IncidentAction) (*Incident, error) {
 	if in.Actor == "" {
-		return nil, fmt.Errorf("actor required")
+		return nil, UserError("actor required")
 	}
 	switch in.Action {
 	case "ACK", "ASSIGN", "RESOLVE", "CHECK_STEP", "UNCHECK_STEP":
 	default:
-		return nil, fmt.Errorf("invalid action")
+		return nil, UserError("invalid action")
 	}
 	if in.Action == "ASSIGN" && in.Assignee == "" {
-		return nil, fmt.Errorf("assignee required")
+		return nil, UserError("assignee required")
 	}
 
 	tx, err := l.db.BeginTx(ctx, pgx.TxOptions{})
@@ -329,7 +333,7 @@ func (l *Ledger) ApplyIncidentAction(ctx context.Context, incidentID string, in 
 		d["notes"] = append(notes, entry)
 	}
 	if (in.Action == "CHECK_STEP" || in.Action == "UNCHECK_STEP") && !setStep(d, in) {
-		return nil, fmt.Errorf("unknown checklist step")
+		return nil, UserError("unknown checklist step")
 	}
 	detailsBytes, _ := json.Marshal(d)
 

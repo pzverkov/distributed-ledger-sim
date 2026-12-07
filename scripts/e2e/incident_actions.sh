@@ -45,4 +45,8 @@ curl -fsS -X POST "$BASE_URL/v1/sim/snapshot" -H "X-Admin-Key: $ADMIN_KEY" -o "$
 code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/v1/sim/restore" -H 'Content-Type: application/json' -H "X-Admin-Key: $ADMIN_KEY" --data-binary "@$snap")"
 [ "$code" = 200 ] || { echo "FAIL: restore returned $code" >&2; exit 1; }
 echo "ok: snapshot restores"
+code="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE_URL/v1/transfers" -H 'Content-Type: application/json' \
+  -d '{"request_id":"empty-account","from_account":"","to_account":"","amount_units":1,"zone_id":"zone-eu"}')"
+[ "$code" = 400 ] || { echo "FAIL: transfer with empty accounts returned $code" >&2; exit 1; }
+echo "ok: empty accounts rejected"
 echo "ok: incident actions on $BASE_URL"

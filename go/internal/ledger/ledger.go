@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"hash/fnv"
 	"time"
 
@@ -197,7 +196,7 @@ func (l *Ledger) CreateTransfer(ctx context.Context, in CreateTransferInput) (*T
 
 func (l *Ledger) SetZoneStatus(ctx context.Context, zoneID, status, actor, reason string) (*Zone, error) {
 	if status != "OK" && status != "DEGRADED" && status != "DOWN" {
-		return nil, fmt.Errorf("invalid status")
+		return nil, UserError("invalid status")
 	}
 	tx, err := l.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {

@@ -1,0 +1,47 @@
+package web
+
+import (
+	"errors"
+	"log/slog"
+	"net/http"
+
+	"time-ledger-sim/go/internal/ledger"
+)
+
+const (
+	maxBodyBytes    = 1 << 20
+	maxRestoreBytes = 32 << 20 // admin-gated snapshot upload
+)
+
+// LimitBody caps how much of a request body any handler can read.
+func LimitBody(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		limit := int64(maxBodyBytes)
+		if r.URL.Path == "/v1/sim/restore" {
+			limit = maxRestoreBytes
+		}
+		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// publicMessage returns the text of errors meant for callers and nothing else.
+func publicMessage(err error) string {
+	var user ledger.UserError
+	if errors.As(err, &user) {
+		return user.Error()
+	}
+	return "internal error"
+}
+
+// fail logs the cause and answers without database or network detail.
+func fail(w http.ResponseWriter, err error, status int) {
+	msg := publicMessage(err)
+	if msg == "internal error" {
+		slog.Error("request failed", "status", status, "err", err.Error())
+		if status == http.StatusNotFound {
+			msg = "not found"
+		}
+	}
+	http.Error(w, msg, status)
+}

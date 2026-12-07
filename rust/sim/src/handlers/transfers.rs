@@ -43,7 +43,12 @@ pub async fn create_transfer(
     State(st): State<AppState>,
     Json(req): Json<CreateTransferRequest>,
 ) -> Result<axum::response::Response, AppError> {
-    if req.amount_units <= 0 || req.request_id.is_empty() || req.zone_id.is_empty() {
+    if req.amount_units <= 0
+        || req.request_id.is_empty()
+        || req.zone_id.is_empty()
+        || req.from_account.is_empty()
+        || req.to_account.is_empty()
+    {
         return Err(AppError::BadRequest(
             "missing required fields or invalid amount".into(),
         ));
