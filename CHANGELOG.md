@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- The console reports an unreachable backend and shows zones as unknown, not DOWN
+
 ### Security
 - The audit job fails if the locked curve25519-dalek differs from the version the advisory ignore covers
 
