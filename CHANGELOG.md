@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The audit job fails if the locked curve25519-dalek differs from the version the advisory ignore covers
+
 ## [0.8.1] - 2026-12-08
 
 Reconciliation no longer reports false mismatches after a snapshot restore. Upgrading needs no action; building from source now takes Go 1.27 and Rust 1.100.
