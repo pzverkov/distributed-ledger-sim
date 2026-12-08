@@ -104,14 +104,10 @@ We start as a monorepo for speed. Later, we split without rewriting.
 
 Shipped in 0.8.1: a restored ledger reconciles, builds on Go 1.27 and Rust 1.100. Shipped in 0.8.0: runbook checklists, a ledger reconciliation panel, attested release files with SBOMs. Shipped in 0.7.1: patched Rust crates, a faster Rust outbox publisher. Shipped in 0.7.0: opposing transfers no longer deadlock, Rust declared the reference backend. Shipped in 0.6.0: incident badges on the zone map, a degraded and down guidance banner, a Material 3 console, community health files. Shipped in 0.5.0: tokio 1.54.1 fix and a geographic, accessible zone map.
 
-1. **Operator signal on the map** (#184). Incident badges per zone first (frontend only), then a reconciliation panel.
-   **Trade-off:** the panel needs a new endpoint on both backends and Go has no reconciliation job, so it ships Rust-only with an honest "not available" on Go (Rust is the reference backend, see ADR 0002).
-2. **Rust write-path performance** (#198, #199). Cut round trips and row-lock hold time in the transfer path, then lift the outbox publisher ceiling.
-   **Trade-off:** a single-statement write is faster but harder to read, so measure each step against the hot-pair benchmark and keep the gain only if it holds. Research in `docs/rust-performance-research.md`.
-3. **Attested releases with an SBOM** (#186). CycloneDX SBOMs, digest-pinned base images, build provenance, signed tags.
-   **Trade-off:** digest pins add Dependabot churn, and admin merges keep Scorecard Code-Review at 0, which is accepted for a solo maintainer.
-4. **Incident runbook checklists** (#187). Stored in `incident.details` JSON, audited per step.
-   **Trade-off:** no migration and both backends stay compatible, queries stay weak until reporting needs a table.
+1. **A public demo that works without a server.** A demo mode in the console: an in-browser stand-in for the API, labelled as simulated.
+   **Trade-off:** a second, smaller copy of API behaviour to keep in step. It demonstrates the console and proves nothing about ledger correctness, which stays with CI.
+2. **Hosted EU backend** (Phase 1, `docs/preflight.md`). The Rust backend with a managed Postgres behind the same console.
+   **Trade-off:** a monthly database bill, a cloud account to run and a public write path to defend.
 
 ### Later
 - Map zoom and pan, only if zones grow beyond ten or operators ask for detail.

@@ -19,7 +19,8 @@ function clsStatus(s: string) {
   const t = (s || "").toLowerCase();
   if (t === "ok") return "ok";
   if (t === "degraded") return "degraded";
-  return "down";
+  if (t === "down") return "down";
+  return "unknown";
 }
 
 function uuidv4(): string {
@@ -121,8 +122,9 @@ export default function App() {
     try {
       const v = await api<any>("/v1/version");
       setApiVersion(v);
-    } catch {
+    } catch (e) {
       setApiVersion(null);
+      throw e; // swallowing this kept refreshAll from ever seeing an offline backend
     }
   }
 
@@ -520,7 +522,7 @@ export default function App() {
                 {ZONES.map(meta => {
                   const z = zones.find(zz => zz.id === meta.id);
                   const selected = selectedZoneId === meta.id;
-                  const st = z?.status || "DOWN";
+                  const st = z?.status || "UNKNOWN";
                   const counts = zoneIncidentCounts.get(meta.id) || { info: 0, warn: 0, crit: 0 };
                   const inRadius = highlightIds.includes(meta.id);
                   return (

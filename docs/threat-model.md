@@ -26,7 +26,8 @@
 - **Idempotency key + payload hash**: same request_id with different body => **409 conflict**
 - **Transactional Outbox**: avoids "DB commit but event missing"
 - **Inbox dedup (consumer,event_id PK)**: makes consumers safe under at-least-once
-- **Message size limits** (recommended): enforce in API and NATS
+- **Request body caps**: Go reads at most 1 MiB (32 MiB for snapshot restore); Rust applies the axum default of 2 MiB
+- **Message size limits** (recommended): enforce in NATS
 - **Validation**: amount_units > 0, known zone, zone DOWN blocks transfers
 - **Least privilege** (recommended): separate DB users for app vs migrator
 - **Admin-guarded operator actions**: zone status/controls, spool replay, incident
@@ -49,7 +50,6 @@ Guidance:
 
 ## Recommended next hardening steps
 - AuthN/AuthZ (JWT / mTLS), role-based operator permissions
-- Request body size caps (per-client rate limiting on the write path is implemented; see `RATE_LIMIT_RPS`)
 - Network policies: DB not publicly reachable; NATS protected
 - WAF and input sanitization hardening
 - Secrets manager (not env files), rotation

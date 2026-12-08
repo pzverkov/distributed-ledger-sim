@@ -148,6 +148,9 @@ input[type="range"], input[type="checkbox"]{ accent-color: var(--accent); }
 .badge.degraded .dot{ background: var(--warn); }
 .badge.down{ background: var(--bad-container); color: #ffd9d5; }
 .badge.down .dot{ background: var(--bad); }
+.badge.unknown{ background: var(--surface-highest); color: var(--muted); }
+.badge.unknown .dot{ background: var(--muted); }
+.conn-banner a{ color: inherit; }
 
 .zoneGrid{
   display:grid;

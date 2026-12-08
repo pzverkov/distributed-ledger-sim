@@ -39,7 +39,7 @@ export async function api<T = any>(path: string, init?: ReqInit): Promise<T> {
   if (!res.ok) {
     const msg =
       (json && (json.error || json.message)) ? (json.error || json.message) :
-      (typeof json?.raw === "string" ? json.raw : "") ||
+      (typeof json?.raw === "string" && !json.raw.startsWith("<") ? json.raw : "") || // a proxy or static host answers in HTML
       `HTTP ${res.status}`;
     throw new Error(msg);
   }
