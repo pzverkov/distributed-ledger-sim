@@ -3,6 +3,7 @@ package web
 import (
 	"crypto/subtle"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -403,7 +404,11 @@ func (a *API) handleIncidentAction(w http.ResponseWriter, r *http.Request) {
 func (a *API) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	snap, err := a.led.Snapshot(r.Context())
 	if err != nil {
-		fail(w, err, 500)
+		status := 500
+		if errors.Is(err, ledger.ErrSnapshotTooLarge) {
+			status = 409
+		}
+		fail(w, err, status)
 		return
 	}
 	writeJSON(w, 200, snap)
@@ -416,7 +421,11 @@ func (a *API) handleRestore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.led.Restore(r.Context(), snap); err != nil {
-		fail(w, err, 500)
+		status := 500
+		if errors.Is(err, ledger.ErrNotSnapshot) {
+			status = 400
+		}
+		fail(w, err, status)
 		return
 	}
 	writeJSON(w, 200, map[string]any{"status": "ok"})

@@ -118,4 +118,34 @@ psql_q "UPDATE balances SET balance_units = balance_units + 1 WHERE account_id='
 snapshot_restore "$GO_URL"
 expect "inconsistent snapshot stays flagged" "$(fresh_report unbalanced_transactions)" 1
 
+http_code() { # <method> <url> [body file]
+  curl -s -o /dev/null -w '%{http_code}' --retry 30 --retry-delay 1 --retry-connrefused -X "$1" "$2" \
+    -H 'Content-Type: application/json' -H "X-Admin-Key: $ADMIN_KEY" ${3:+--data-binary "@$3"}
+}
+
+body="$(mktemp)"
+
+# restore truncates the ledger, so a file that is not a snapshot must not start it
+accounts="$(psql_q 'SELECT count(*) FROM balances')"
+echo '{"hello":"wrong file"}' >"$body"
+for url in "$BASE_URL" "$GO_URL"; do
+  expect "wrong file refused on $url" "$(http_code POST "$url/v1/sim/restore" "$body")" 400
+  expect "ledger untouched on $url" "$(psql_q 'SELECT count(*) FROM balances')" "$accounts"
+done
+
+# a snapshot larger than 2 MiB restores on both
+curl -fsS -X POST "$GO_URL/v1/sim/snapshot" -H "X-Admin-Key: $ADMIN_KEY" \
+  | python3 -c 'import json,sys;s=json.load(sys.stdin);s["note"]="x"*(3<<20);json.dump(s,sys.stdout)' >"$body"
+for url in "$BASE_URL" "$GO_URL"; do
+  expect "3 MiB snapshot restores on $url" "$(http_code POST "$url/v1/sim/restore" "$body")" 200
+done
+
+# a ledger too large for one snapshot says so instead of dropping accounts
+psql_q "INSERT INTO accounts(id, zone_id) SELECT 'bulk-' || g, 'zone-eu' FROM generate_series(1, 20001) g" >/dev/null
+for url in "$BASE_URL" "$GO_URL"; do
+  expect "oversized ledger refuses to snapshot on $url" "$(http_code POST "$url/v1/sim/snapshot")" 409
+done
+psql_q "DELETE FROM accounts WHERE id LIKE 'bulk-%'" >/dev/null
+rm -f "$body"
+
 echo "e2e PASSED"

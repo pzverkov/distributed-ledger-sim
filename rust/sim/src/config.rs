@@ -70,6 +70,12 @@ pub fn check_admin_key(app_env: &str, admin_key: Option<&str>) -> Result<(), Str
     }
 }
 
+/// Admin-gated snapshot upload; every other route keeps axum's 2 MiB default.
+pub const MAX_RESTORE_BYTES: usize = 32 << 20;
+
+/// Accounts one snapshot can hold. Past this the export fails rather than drop balances.
+pub const MAX_SNAPSHOT_ACCOUNTS: usize = 20_000;
+
 #[cfg(test)]
 mod tests {
     use super::*;

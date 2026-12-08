@@ -361,8 +361,8 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
     FROM accounts a
     LEFT JOIN balances b ON b.account_id=a.id
     ORDER BY a.id
-    LIMIT 20000
-  `)
+    LIMIT $1
+  `, maxSnapshotAccounts+1)
 	if err != nil {
 		return nil, err
 	}
@@ -375,6 +375,9 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
 			return nil, err
 		}
 		accts = append(accts, map[string]any{"id": id, "zone_id": zid, "balance_units": bal})
+	}
+	if len(accts) > maxSnapshotAccounts {
+		return nil, ErrSnapshotTooLarge
 	}
 	snap["accounts"] = accts
 
@@ -510,7 +513,28 @@ INSERT INTO postings(txn_id, account_id, direction, amount_units)
 SELECT t.id, b.account_id, CASE WHEN b.balance_units > 0 THEN 'CREDIT' ELSE 'DEBIT' END, ABS(b.balance_units)
 FROM t, balances b WHERE b.balance_units <> 0`
 
+// maxSnapshotAccounts bounds one snapshot. Past it the export fails rather than drop balances.
+const maxSnapshotAccounts = 20000
+
+var (
+	ErrSnapshotTooLarge = UserError("more than 20000 accounts; use a database backup")
+	ErrNotSnapshot      = UserError("not a v2 snapshot")
+)
+
+// checkSnapshot refuses anything that is not a snapshot: Restore truncates the ledger.
+func checkSnapshot(snap map[string]any) error {
+	_, zones := snap["zones"].([]any)
+	_, accounts := snap["accounts"].([]any)
+	if snap["version"] != "v2" || !zones || !accounts {
+		return ErrNotSnapshot
+	}
+	return nil
+}
+
 func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
+	if err := checkSnapshot(snap); err != nil {
+		return err
+	}
 	tx, err := l.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
 		return err

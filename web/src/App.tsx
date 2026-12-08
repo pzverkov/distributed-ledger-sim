@@ -405,6 +405,7 @@ export default function App() {
       toast("Admin key required", "Set Admin Key to restore snapshot.");
       return;
     }
+    if (!window.confirm(`Replace all ledger data with ${file.name}?`)) return;
     try {
       const txt = await file.text();
       const snap = JSON.parse(txt);

@@ -417,6 +417,8 @@ paths:
                 type: object
         "401":
           description: Unauthorized
+        "409":
+          description: Too many accounts for one snapshot
 
   /v1/sim/restore:
     post:
@@ -432,8 +434,12 @@ paths:
       responses:
         "200":
           description: OK
+        "400":
+          description: Not a v2 snapshot
         "401":
           description: Unauthorized
+        "413":
+          description: Larger than 32 MiB
 
 components:
   securitySchemes:

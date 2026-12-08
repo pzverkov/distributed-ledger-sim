@@ -371,7 +371,12 @@ async fn main() {
         )
         .route("/v1/zones/{zone_id}/audit", get(audit::list_audit))
         .route("/v1/sim/snapshot", post(admin::snapshot))
-        .route("/v1/sim/restore", post(admin::restore))
+        .route(
+            "/v1/sim/restore",
+            post(admin::restore).layer(axum::extract::DefaultBodyLimit::max(
+                time_ledger_sim_rust::config::MAX_RESTORE_BYTES,
+            )),
+        )
         .layer(middleware::from_fn(cors))
         .layer(tower_http::timeout::TimeoutLayer::with_status_code(
             axum::http::StatusCode::REQUEST_TIMEOUT,
