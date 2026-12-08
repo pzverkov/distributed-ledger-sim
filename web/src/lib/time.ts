@@ -1,10 +1,12 @@
 export function fmtRfc3339(ts?: string): string {
   if (!ts) return "";
-  try { return new Date(ts).toLocaleString(); } catch { return ts; }
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? ts : d.toISOString().replace("T", " ").slice(0, 19) + "Z";
 }
 
 export function fmtUnits(units: number): string {
-  const s = Math.max(0, Math.floor(units));
+  if (units < 0) return `-${fmtUnits(-units)}`; // accounts can be in debit
+  const s = Math.floor(units);
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   const r = s % 60;

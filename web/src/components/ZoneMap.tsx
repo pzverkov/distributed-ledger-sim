@@ -14,7 +14,7 @@ type Props = {
 
 // Status is encoded by color AND glyph so it survives color blindness and grayscale.
 const STATUS: Record<Status | "UNKNOWN", { color: string; glyph: string; word: string }> = {
-  OK: { color: "rgba(34,197,94,.95)", glyph: "", word: "ok" },
+  OK: { color: "rgba(166,177,166,.9)", glyph: "", word: "ok" }, // neutral: colour is for trouble
   DEGRADED: { color: "rgba(245,158,11,.95)", glyph: "!", word: "degraded" },
   DOWN: { color: "rgba(239,68,68,.95)", glyph: "×", word: "down" },
   UNKNOWN: { color: "rgba(107,114,128,.8)", glyph: "?", word: "unknown" },

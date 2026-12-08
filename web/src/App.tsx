@@ -1,27 +1,27 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ZoneMap from "./components/ZoneMap";
 import { Modal } from "./components/Modal";
 import { ToastHost, ToastMsg } from "./components/Toast";
 import { api, getApiBase, setApiBase } from "./lib/api";
-import { fmtRfc3339, fmtUnits } from "./lib/time";
+import { fmtUnits } from "./lib/time";
 import { blastRadius, recommendedControlsFor } from "./lib/risk";
-import { ZONES, zoneNumber } from "./zones";
+import { ZONES, zoneLabel } from "./zones";
 import { Zone, ZoneControls, SpoolStats, AuditEntry, Incident, Balance, Txn, TxnDetail, Reconciliation } from "./types";
 import { ConnBanner } from "./components/ConnBanner";
 import { BalancesTable } from "./components/BalancesTable";
 import { TransactionsTable } from "./components/TransactionsTable";
-import { IncidentsTable } from "./components/IncidentsTable";
+import { TriageQueue } from "./components/TriageQueue";
+import { IncidentDetail } from "./components/IncidentDetail";
+import { buildQueue, summary } from "./lib/triage";
 import { AuditTable } from "./components/AuditTable";
 import { TransferForm } from "./components/TransferForm";
-import { ReconciliationPanel } from "./components/ReconciliationPanel";
+import { Annunciator } from "./components/Annunciator";
+import { Clock } from "./components/Clock";
+import { ZoneBoard } from "./components/ZoneBoard";
 
-function clsStatus(s: string) {
-  const t = (s || "").toLowerCase();
-  if (t === "ok") return "ok";
-  if (t === "degraded") return "degraded";
-  if (t === "down") return "down";
-  return "unknown";
-}
+// Connect reloads the page. Carry the operator's name and key across once, in this tab only.
+const handover = JSON.parse(sessionStorage.getItem("tlsim:handover") || "{}");
+sessionStorage.removeItem("tlsim:handover");
 
 function uuidv4(): string {
   return crypto.randomUUID();
@@ -46,7 +46,6 @@ export default function App() {
 
   const [reconciliation, setReconciliation] = useState<Reconciliation | "unavailable" | null>(null);
 
-  const [incidents, setIncidents] = useState<Incident[]>([]);
   const [allIncidents, setAllIncidents] = useState<Incident[]>([]);
 
   const [balances, setBalances] = useState<Balance[]>([]);
@@ -59,11 +58,14 @@ export default function App() {
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
   const [modal, setModal] = useState<{ title: string; body: any } | null>(null);
 
-  const [actor, setActor] = useState("operator-1");
+  const [actor, setActor] = useState<string>(handover.actor ?? "operator-1");
   const [reason, setReason] = useState("sim action");
   // Defaults to the local dev key (infra/docker-compose.yml) so the demo's
   // operator actions work one-click; override for any other backend.
-  const [adminKey, setAdminKey] = useState("dev-admin-key");
+  const [adminKey, setAdminKey] = useState<string>(handover.adminKey ?? "dev-admin-key");
+
+  // The previous zone's log must not show under the next one.
+  useEffect(() => { setAudit([]); }, [selectedZoneId]);
 
   const [transferFrom, setTransferFrom] = useState("acct-A");
   const [transferTo, setTransferTo] = useState("acct-B");
@@ -74,9 +76,12 @@ export default function App() {
 
   const [replayLimit, setReplayLimit] = useState(50);
 
-  const [incidentManage, setIncidentManage] = useState<Incident | null>(null);
-  const [incidentAssignee, setIncidentAssignee] = useState("");
-  const [incidentNote, setIncidentNote] = useState("");
+  const [selectedIncidentId, setSelectedIncidentId] = useState("");
+  const [showResolved, setShowResolved] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [view, setView] = useState<"zones" | "incidents" | "ledger">("zones");
+  const zoneRef = useRef(selectedZoneId);
+  const autoSelected = useRef(false);
 
   const selectedZone = useMemo(() => zones.find(z => z.id === selectedZoneId) || null, [zones, selectedZoneId]);
 
@@ -135,7 +140,6 @@ export default function App() {
 
   async function loadZoneDrilldown(zoneId: string) {
     await Promise.all([
-      loadIncidents(zoneId),
       loadControls(zoneId),
       loadSpool(zoneId),
       loadAudit(zoneId),
@@ -144,22 +148,17 @@ export default function App() {
 
   async function loadControls(zoneId: string) {
     const res = await api<ZoneControls>(`/v1/zones/${zoneId}/controls`);
-    setControls(res);
+    if (zoneId === zoneRef.current) setControls(res);
   }
 
   async function loadSpool(zoneId: string) {
     const res = await api<SpoolStats>(`/v1/zones/${zoneId}/spool`);
-    setSpool(res);
+    if (zoneId === zoneRef.current) setSpool(res);
   }
 
   async function loadAudit(zoneId: string) {
     const res = await api<{ audit: AuditEntry[] }>(`/v1/zones/${zoneId}/audit?limit=80`);
-    setAudit(res.audit);
-  }
-
-  async function loadIncidents(zoneId: string) {
-    const res = await api<{ incidents: Incident[] }>(`/v1/zones/${zoneId}/incidents`);
-    setIncidents(res.incidents);
+    if (zoneId === zoneRef.current) setAudit(res.audit);
   }
 
   async function loadAllIncidents() {
@@ -178,15 +177,12 @@ export default function App() {
   }
 
   useEffect(() => {
-    setApiBase(apiBase);
-  }, [apiBase]);
-
-  useEffect(() => {
     refreshAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
+    zoneRef.current = selectedZoneId;
     if (!selectedZoneId) return;
     loadZoneDrilldown(selectedZoneId).catch((e: any) => toast("Zone drilldown failed", String(e?.message || e)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -227,6 +223,7 @@ export default function App() {
 
   async function setZoneStatus(status: "OK" | "DEGRADED" | "DOWN") {
     if (!selectedZone) return;
+    if (status === "DOWN" && !window.confirm(`Mark ${selectedZone.name} DOWN? Writes there stop.`)) return;
     setBusy(true);
     try {
       await api(`/v1/zones/${selectedZone.id}/status`, { method: "POST", headers: opsHeaders(), body: { status, reason } });
@@ -308,7 +305,7 @@ export default function App() {
       });
 
       if (res?.status === "SPOOLED") {
-        toast("Transfer spooled", `zone blocked; queued as ${String(res.spool_id).slice(0, 8)}...`);
+        toast("Transfer spooled", `zone blocked; queued as ${res.spool_id}`);
       } else {
         toast("Transfer applied", `${fmtUnits(amount)} ${from} -> ${to}`);
       }
@@ -320,33 +317,23 @@ export default function App() {
     }
   }
 
-  async function viewTxn(id: string) {
+  const viewTxn = useCallback(async (id: string) => {
     try {
       const res = await api<TxnDetail>(`/v1/transactions/${id}`);
       setModal({ title: `Transaction ${id}`, body: res });
     } catch (e: any) {
       toast("Failed to load transaction", String(e?.message || e));
     }
-  }
-
-  async function viewIncident(id: string) {
-    try {
-      const res = await api<Incident>(`/v1/incidents/${id}`);
-      setModal({ title: `Incident ${id}`, body: res });
-    } catch (e: any) {
-      toast("Failed to load incident", String(e?.message || e));
-    }
-  }
+  }, []);
 
   async function tickStep(step: string, done: boolean) {
-    if (!incidentManage) return;
     setBusy(true);
     try {
-      setIncidentManage(await api<Incident>(`/v1/incidents/${incidentManage.id}/action`, {
+      await api(`/v1/incidents/${selectedIncidentId}/action`, {
         method: "POST",
         headers: opsHeaders(),
         body: { action: done ? "CHECK_STEP" : "UNCHECK_STEP", step, reason },
-      }));
+      });
       await Promise.all([loadAllIncidents(), loadZoneDrilldown(selectedZoneId)]);
     } catch (e: any) {
       toast("Checklist update failed", String(e?.message || e));
@@ -355,27 +342,20 @@ export default function App() {
     }
   }
 
-  async function incidentAction(action: "ACK" | "ASSIGN" | "RESOLVE") {
-    if (!incidentManage) return;
+  async function incidentAction(action: "ACK" | "ASSIGN" | "RESOLVE", assignee: string, note: string) {
     setBusy(true);
     try {
-      await api(`/v1/incidents/${incidentManage.id}/action`, {
+      await api(`/v1/incidents/${selectedIncidentId}/action`, {
         method: "POST",
         headers: opsHeaders(),
-        body: {
-          action,
-          assignee: incidentAssignee,
-          note: incidentNote,
-          reason,
-        },
+        body: { action, assignee, note, reason },
       });
-      toast("Incident updated", `${incidentManage.id.slice(0, 8)}... ${action}`);
-      setIncidentManage(null);
-      setIncidentAssignee("");
-      setIncidentNote("");
+      toast("Incident updated", action);
       await Promise.all([loadAllIncidents(), loadZoneDrilldown(selectedZoneId)]);
+      return true;
     } catch (e: any) {
       toast("Incident action failed", String(e?.message || e));
+      return false;
     } finally {
       setBusy(false);
     }
@@ -417,20 +397,7 @@ export default function App() {
     }
   }
 
-  const zoneIncidentCounts = useMemo(() => {
-    const map = new Map<string, { info: number; warn: number; crit: number }>();
-    for (const z of ZONES) map.set(z.id, { info: 0, warn: 0, crit: 0 });
-    for (const inc of allIncidents) {
-      const c = map.get(inc.zone_id) || { info: 0, warn: 0, crit: 0 };
-      if (inc.severity === "CRITICAL") c.crit += 1;
-      else if (inc.severity === "WARN") c.warn += 1;
-      else c.info += 1;
-      map.set(inc.zone_id, c);
-    }
-    return map;
-  }, [allIncidents]);
-
-  // Map badges count only unresolved incidents; the tiles keep counting everything.
+  // Map badges and tiles count only unresolved incidents.
   const openIncidentCounts = useMemo(() => {
     const map = new Map<string, { info: number; warn: number; crit: number }>();
     for (const inc of allIncidents) {
@@ -454,265 +421,117 @@ export default function App() {
     return [];
   }, [selectedZoneId, selectedZone?.status, controls]);
 
+  const queue = useMemo(() => buildQueue(allIncidents, { showResolved, keepId: selectedIncidentId }), [allIncidents, showResolved, selectedIncidentId]);
+  const totals = useMemo(() => summary(allIncidents), [allIncidents]);
+  const selectedIncident = allIncidents.find(x => x.id === selectedIncidentId) || null;
+  function selectIncident(incident: Incident) {
+    setSelectedIncidentId(incident.id === selectedIncidentId ? "" : incident.id);
+    setSelectedZoneId(incident.zone_id);
+  }
+
+  // Picking a zone shows its most urgent incident, so the panel never describes another zone.
+  function selectZone(zoneId: string) {
+    setSelectedZoneId(zoneId);
+    setSelectedIncidentId(queue.find(g => g.zoneId === zoneId)?.items[0]?.id ?? "");
+  }
+
+  // Open on the most urgent incident, once. Later refreshes never move the selection.
+  useEffect(() => {
+    if (autoSelected.current || !queue.length) return;
+    autoSelected.current = true;
+    selectIncident(queue[0].items[0]);
+  }, [queue]);
+
   return (
     <div>
-      <div className="header">
-        <div className="container" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-          <div className="hgroup">
-            <h1>Time Ledger Operator Console</h1>
-            <div className="sub">Ledger + zones + incidents | idempotent | outbox/inbox | blast radius</div>
-          </div>
-
-          <div className="toolbar">
-            <div className="pill">
-              <span className="small">API</span>
-              <input
-                type="text"
-                value={apiBase}
-                onChange={(e) => setApiBaseState(e.target.value)}
-                placeholder="(empty = dev proxy)"
-                aria-label="API base URL"
-              />
-              <button className="btn" onClick={() => { setApiBase(apiBase); toast("API base saved", apiBase || "(proxy)"); }}>
-                Save
+      <header className="header">
+        <div className="container bar">
+          <h1>TIME LEDGER <span>OPS</span></h1>
+          <nav className="segmented" aria-label="Views">
+            {(["zones", "incidents", "ledger"] as const).map(v => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}>
+                {v[0].toUpperCase() + v.slice(1)}{v === "incidents" && totals.open ? ` (${totals.open})` : ""}
               </button>
-            </div>
-
-<div className="pill" title="Backend build info">
-  <span className="small">Backend</span>
-  <span className="mono">
-    {apiVersion ? `${apiVersion.language}@${apiVersion.version}${apiVersion.revision ? " (" + apiVersion.revision + ")" : ""}` : "unknown"}
-  </span>
-</div>
-
-            <button className="btn primary" disabled={busy} onClick={() => refreshAll().catch(() => {})}>Refresh</button>
-
-            {lastUpdated && connStatus === "connected" && (
-              <span className="small" style={{ whiteSpace: "nowrap" }}>
-                Updated {lastUpdated.toLocaleTimeString()}
-              </span>
-            )}
-
-            <label className="pill" style={{ gap: 8 }}>
-              <input type="checkbox" checked={autoTraffic} onChange={(e) => setAutoTraffic(e.target.checked)} />
-              <span className="small">Auto traffic</span>
+            ))}
+          </nav>
+          <p className="overview" role="status">
+            {connStatus !== "connected" ? "Status unknown" : totals.open ? (
+              <>
+                <b className={totals.critical ? "down" : ""}>{totals.critical} CRIT</b> <b className={totals.warn ? "degraded" : ""}>{totals.warn} WARN</b> <b>{totals.info} INFO</b>
+              </>
+            ) : <b>NOTHING NEEDS ACTION</b>}
+          </p>
+          <div className="toolbar">
+            <Clock />
+            <span className="small mono" title="Backend build info">{apiVersion ? `${apiVersion.language}@${apiVersion.version}${apiVersion.revision ? " (" + apiVersion.revision + ")" : ""}` : "backend unknown"}</span>
+            <label className="row small">
+              <input type="checkbox" checked={autoTraffic} onChange={(e) => setAutoTraffic(e.target.checked)} /> Auto traffic
             </label>
+            <button className="btn" disabled={busy} onClick={() => refreshAll().catch(() => {})}>Refresh</button>
+            <button className="btn" onClick={() => setSettingsOpen(true)}>Settings</button>
           </div>
         </div>
-      </div>
+      </header>
 
       <ConnBanner connStatus={connStatus} lastUpdated={lastUpdated} />
 
-      <div className="container">
-        <div className="grid">
-          <div className="card">
-            <div className="card-h">
-              <h2>Zones</h2>
-              <div className="kv">
-                {selectedZone ? (
-                  <span className={`badge ${clsStatus(selectedZone.status)}`}>
-                    <span className="dot" />
-                    {selectedZone.name} (#{zoneNumber(selectedZone.id)}) | {selectedZone.status}
-                  </span>
-                ) : <span className="small">Select a zone</span>}
-              </div>
-            </div>
-            <div className="card-b">
-              <ZoneMap zones={zones} selectedId={selectedZoneId} highlightIds={highlightIds} incidentCounts={openIncidentCounts} onSelect={setSelectedZoneId} />
-              <div className="zoneGrid">
-                {ZONES.map(meta => {
-                  const z = zones.find(zz => zz.id === meta.id);
-                  const selected = selectedZoneId === meta.id;
-                  const st = z?.status || "UNKNOWN";
-                  const counts = zoneIncidentCounts.get(meta.id) || { info: 0, warn: 0, crit: 0 };
-                  const inRadius = highlightIds.includes(meta.id);
-                  return (
-                    <div
-                      key={meta.id}
-                      className={`zoneTile st-${clsStatus(st)} ${selected ? "selected" : ""} ${inRadius ? "radius" : ""}`}
-                      onClick={() => setSelectedZoneId(meta.id)}
-                      role="button"
-                      aria-label={`Select ${meta.id}`}
-                    >
-                      <div className="t">
-                        <div className="name">{meta.label} <span className="small">#{meta.n}</span></div>
-                        <span className={`badge ${clsStatus(st)}`}><span className="dot" />{st}</span>
-                      </div>
-                      <div className="meta">
-                        <span className="small mono">{meta.id}</span>
-                        <span className="small">Inc: {counts.crit}/{counts.warn}/{counts.info}</span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+      <main className="container">
+        <Annunciator zones={zones} open={openIncidentCounts} selectedId={selectedZoneId} radius={highlightIds} onSelect={selectZone} />
 
-              <ReconciliationPanel report={reconciliation} />
-
-              <div className="formRow" style={{ marginTop: 12 }}>
-                <input className="input" value={actor} onChange={(e) => setActor(e.target.value)} placeholder="actor" />
-                <input className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="reason" />
-                <button className="btn" disabled={busy || !selectedZone} onClick={() => setZoneStatus("OK")}>OK</button>
-                <button className="btn" disabled={busy || !selectedZone} onClick={() => setZoneStatus("DEGRADED")}>DEGRADED</button>
-                <button className="btn" disabled={busy || !selectedZone} onClick={() => setZoneStatus("DOWN")}>DOWN</button>
-              </div>
-
-              <div className="formRow">
-                <input className="input" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} placeholder="Admin key (snapshots)" />
-                <button className="btn" onClick={() => exportSnapshot()}>Export snapshot</button>
-                <label className="btn" style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
-                  Import snapshot
-                  <input
-                    type="file"
-                    accept="application/json"
-                    style={{ display: "none" }}
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      if (f) importSnapshot(f);
-                      e.currentTarget.value = "";
-                    }}
-                  />
-                </label>
-              </div>
-            </div>
-          </div>
-
-          <div className="card">
-            <div className="card-h">
-              <h2>Ops & incidents</h2>
-              <div className="kv">
-                {selectedZone ? <span className="small">Updated {fmtRfc3339(selectedZone.updated_at)}</span> : null}
-              </div>
-            </div>
-            <div className="card-b">
-              <div className="grid2">
-                <div className="card inner">
-                  <div className="card-h">
-                    <h2>Controls</h2>
-                    <div className="kv">
-                      {controls ? <span className="small mono">spool {String(controls.spool_enabled)} | throttle {controls.cross_zone_throttle}%</span> : <span className="small">...</span>}
-                    </div>
-                  </div>
-                  <div className="card-b">
-                    {selectedZone && selectedZone.status !== "OK" && controls ? (() => {
-                      const rec = recommendedControlsFor(selectedZone.status);
-                      const inEffect =
-                        controls.writes_blocked === rec.writes_blocked &&
-                        controls.cross_zone_throttle === rec.cross_zone_throttle &&
-                        controls.spool_enabled === rec.spool_enabled;
-                      const cls = clsStatus(selectedZone.status);
-                      return (
-                        <div className={`guide ${cls}`} role="status">
-                          <div className="gt">
-                            {selectedZone.status === "DEGRADED" ? "Degraded: stabilizing" : "Down: containing"}
-                          </div>
-                          <div className="gm">{rec.rationale}</div>
-                          <div className="gm">
-                            {inEffect
-                              ? "Playbook controls are in effect."
-                              : `Controls differ from the playbook (writes ${rec.writes_blocked ? "blocked" : "open"}, throttle ${rec.cross_zone_throttle}%, spool ${rec.spool_enabled ? "on" : "off"}).`}
-                          </div>
-                          {inEffect ? null : (
-                            <div>
-                              <button className="btn tonal" disabled={busy} onClick={() => applyRecommendedControls()}>
-                                Apply playbook
-                              </button>
-                            </div>
-                          )}
-                        </div>
-                      );
-                    })() : null}
-
-                    <div className="small" style={{ marginBottom: 8 }}>
-                      Use these toggles to contain blast radius during outages. The map highlights dependent zones.
-                    </div>
-
-                    <div className="formRow" style={{ justifyContent: "space-between" }}>
-                      <label className="pill" style={{ gap: 8 }}>
-                        <input
-                          type="checkbox"
-                          checked={!!controls?.writes_blocked}
-                          onChange={(e) => saveControls({ writes_blocked: e.target.checked })}
-                        />
-                        <span className="small">Writes blocked</span>
-                      </label>
-
-                      <label className="pill" style={{ gap: 8 }}>
-                        <input
-                          type="checkbox"
-                          checked={!!controls?.spool_enabled}
-                          onChange={(e) => saveControls({ spool_enabled: e.target.checked })}
-                        />
-                        <span className="small">Spool enabled</span>
-                      </label>
-                    </div>
-
-                    <div className="formRow" style={{ alignItems: "center" }}>
-                      <div className="small" style={{ minWidth: 120 }}>Cross-zone throttle</div>
-                      <input
-                        className="input"
-                        type="range"
-                        min={0}
-                        max={100}
-                        value={controls?.cross_zone_throttle ?? 100}
-                        onChange={(e) => saveControls({ cross_zone_throttle: Number(e.target.value) })}
-                      />
-                      <div className="small mono" style={{ width: 52, textAlign: "right" }}>{controls?.cross_zone_throttle ?? 100}%</div>
-                    </div>
-
-                    <div className="formRow" style={{ justifyContent: "space-between" }}>
-                      <button className="btn" disabled={busy || !selectedZone} onClick={() => applyRecommendedControls()}>
-                        Apply playbook
-                      </button>
-                      <div className="small">Status-based defaults ({selectedZone?.status || "OK"})</div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="card inner">
-                  <div className="card-h">
-                    <h2>Spool</h2>
-                    <div className="kv">
-                      {spool ? <span className="small">pending {spool.pending} | applied {spool.applied} | failed {spool.failed}</span> : <span className="small">...</span>}
-                    </div>
-                  </div>
-                  <div className="card-b">
-                    <div className="small" style={{ marginBottom: 8 }}>
-                      When a zone is DOWN/contained, writes can be queued and replayed later (bypassing gating but keeping idempotency).
-                    </div>
-                    <div className="formRow">
-                      <input
-                        className="input"
-                        type="number"
-                        value={replayLimit}
-                        min={1}
-                        max={500}
-                        onChange={(e) => setReplayLimit(Number(e.target.value))}
-                        placeholder="limit"
-                      />
-                      <button className="btn primary" disabled={busy || !spool || spool.pending <= 0} onClick={() => replaySpool()}>
-                        Replay
-                      </button>
-                      <button className="btn" disabled={busy} onClick={() => loadZoneDrilldown(selectedZoneId)}>
-                        Refresh
-                      </button>
-                    </div>
-                    {spool && spool.pending > 0 && (selectedZone?.status === "DOWN" || controls?.writes_blocked || (controls?.cross_zone_throttle ?? 100) === 0) ? (
-                      <div className="small" style={{ marginTop: 8 }}>
-                        (!) Zone still contained. Replay will fail until the zone is OK and unblocked.
-                      </div>
-                    ) : null}
-                  </div>
-                </div>
-              </div>
-
-              <IncidentsTable
-                incidents={incidents}
-                zoneName={selectedZone?.name || ""}
-                onView={viewIncident}
-                onManage={(i) => { setIncidentManage(i); setIncidentAssignee(String(i.details?.assignee || "")); setIncidentNote(""); }}
+        {view === "incidents" ? (
+          <TriageQueue
+            groups={queue}
+            zones={zones}
+            selectedId={selectedIncidentId}
+            showResolved={showResolved}
+            onShowResolved={setShowResolved}
+            onSelect={selectIncident}
+            detail={selectedIncident ? (
+              <IncidentDetail
+                key={selectedIncident.id}
+                incident={selectedIncident}
+                zones={zones}
+                controls={controls}
+                spool={spool}
+                audit={audit}
+                balances={balances}
+                txns={txns}
+                busy={busy}
+                onAction={incidentAction}
+                onStep={tickStep}
+                onPlaybook={applyRecommendedControls}
               />
+            ) : null}
+          />
+        ) : null}
 
+        {view === "zones" ? (
+          <>
+            <ZoneBoard
+              map={<ZoneMap zones={zones} selectedId={selectedZoneId} highlightIds={highlightIds} incidentCounts={openIncidentCounts} onSelect={selectZone} />}
+              zone={selectedZone}
+              controls={controls}
+              spool={spool}
+              audit={audit}
+              incidents={allIncidents}
+              reconciliation={reconciliation}
+              busy={busy}
+              reason={reason}
+              replayLimit={replayLimit}
+              onReason={setReason}
+              onReplayLimit={setReplayLimit}
+              onStatus={setZoneStatus}
+              onControls={saveControls}
+              onPlaybook={applyRecommendedControls}
+              onReplay={replaySpool}
+              onIncident={(i) => { setSelectedIncidentId(i.id); setView("incidents"); }}
+            />
+          </>
+        ) : null}
+
+        {view === "ledger" ? (
+          <div className="stack">
+            <p className="small">New transfers go to {zoneLabel(selectedZoneId)}. Pick another zone in the strip above.</p>
               <TransferForm
                 from={transferFrom}
                 to={transferTo}
@@ -723,62 +542,50 @@ export default function App() {
                 onAmountChange={setTransferAmount}
                 onSend={() => createTransfer(transferFrom, transferTo, transferAmount, selectedZoneId, { mode: "manual" })}
               />
-
-              <AuditTable audit={audit} />
-
-            </div>
+            <TransactionsTable txns={txns} onView={viewTxn} />
+            <BalancesTable balances={balances} />
+            <AuditTable audit={audit} />
           </div>
-        </div>
-
-        <div className="grid">
-          <BalancesTable balances={balances} />
-          <TransactionsTable txns={txns} onView={viewTxn} />
-        </div>
-
-        <div className="small" style={{ marginTop: 14 }}>
-          Hosting note: GitHub Pages can host the UI only. Run the backend elsewhere (Docker/VPS/K8s) and set CORS_ALLOW_ORIGINS to your Pages URL.
-        </div>
-      </div>
+        ) : null}
+      </main>
 
       {modal ? (
         <Modal title={modal.title} onClose={() => setModal(null)}>
-          <pre className="mono" style={{ whiteSpace: "pre-wrap", margin: 0 }}>
-            {JSON.stringify(modal.body, null, 2)}
-          </pre>
+          <pre className="mono" style={{ whiteSpace: "pre-wrap", margin: 0 }}>{JSON.stringify(modal.body, null, 2)}</pre>
         </Modal>
       ) : null}
 
-      {incidentManage ? (
-        <Modal title={`Manage incident ${incidentManage.id.slice(0, 8)}...`} onClose={() => setIncidentManage(null)}>
-          <div className="small" style={{ marginBottom: 10 }}>
-            {incidentManage.title} | <span className="mono">{incidentManage.status}</span> | <span className="mono">{incidentManage.zone_id}</span>
-          </div>
-
-          {Array.isArray(incidentManage.details?.checklist) ? (
-            <fieldset style={{ border: 0, padding: 0, margin: "0 0 10px" }}>
-              <legend className="small">Runbook</legend>
-              {incidentManage.details.checklist.map((s: { id: string; label: string; done: boolean; by?: string }) => (
-                <label key={s.id} style={{ display: "flex", gap: 8, padding: "4px 0" }}>
-                  <input type="checkbox" checked={s.done} disabled={busy} onChange={(e) => tickStep(s.id, e.target.checked)} />
-                  <span>{s.label}{s.done && s.by ? <span className="small"> ({s.by})</span> : null}</span>
-                </label>
-              ))}
-            </fieldset>
-          ) : null}
-
-          <div className="formRow" style={{ marginBottom: 10 }}>
-            <input className="input" value={incidentAssignee} onChange={(e) => setIncidentAssignee(e.target.value)} placeholder="assignee (optional)" />
-            <input className="input" value={incidentNote} onChange={(e) => setIncidentNote(e.target.value)} placeholder="note (optional)" />
-          </div>
-
-          <div className="formRow" style={{ justifyContent: "flex-end" }}>
-            <button className="btn" disabled={busy} onClick={() => incidentAction("ACK")}>ACK</button>
-            <button className="btn" disabled={busy} onClick={() => incidentAction("ASSIGN")}>Assign</button>
-            <button className="btn primary" disabled={busy} onClick={() => incidentAction("RESOLVE")}>Resolve</button>
-          </div>
-
-          <div className="small" style={{ marginTop: 10 }}>
-            Incident actions are audited. This is a sim, so "assignment" just writes metadata.
+      {settingsOpen ? (
+        <Modal title="Settings" onClose={() => setSettingsOpen(false)}>
+          <label className="field">
+            <span>API address (empty uses this site)</span>
+            <input className="input" type="url" value={apiBase} onChange={(e) => setApiBaseState(e.target.value)} />
+          </label>
+          {/* Reload so data from two backends never mixes on screen. */}
+          <button className="btn" onClick={() => { setApiBase(apiBase.trim()); sessionStorage.setItem("tlsim:handover", JSON.stringify({ actor, adminKey })); window.location.reload(); }}>Connect</button>
+          <label className="field">
+            <span>Your name in the audit trail</span>
+            <input className="input" value={actor} onChange={(e) => setActor(e.target.value)} />
+          </label>
+          <label className="field">
+            <span>Admin key</span>
+            <input className="input" type="password" value={adminKey} onChange={(e) => setAdminKey(e.target.value)} />
+          </label>
+          <div className="formRow">
+            <button className="btn" onClick={() => exportSnapshot()}>Export snapshot</button>
+            <label className="btn">
+              Import snapshot
+              <input
+                type="file"
+                accept="application/json"
+                style={{ display: "none" }}
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  if (f) importSnapshot(f);
+                  e.currentTarget.value = "";
+                }}
+              />
+            </label>
           </div>
         </Modal>
       ) : null}
