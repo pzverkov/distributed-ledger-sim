@@ -102,7 +102,7 @@ We start as a monorepo for speed. Later, we split without rewriting.
 
 ## Next Up (ordered by product value per effort)
 
-Shipped in 0.8.0: runbook checklists, a ledger reconciliation panel, attested release files with SBOMs. Shipped in 0.7.1: patched Rust crates, a faster Rust outbox publisher. Shipped in 0.7.0: opposing transfers no longer deadlock, Rust declared the reference backend. Shipped in 0.6.0: incident badges on the zone map, a degraded and down guidance banner, a Material 3 console, community health files. Shipped in 0.5.0: tokio 1.54.1 fix and a geographic, accessible zone map.
+Shipped in 0.8.1: a restored ledger reconciles, builds on Go 1.27 and Rust 1.100. Shipped in 0.8.0: runbook checklists, a ledger reconciliation panel, attested release files with SBOMs. Shipped in 0.7.1: patched Rust crates, a faster Rust outbox publisher. Shipped in 0.7.0: opposing transfers no longer deadlock, Rust declared the reference backend. Shipped in 0.6.0: incident badges on the zone map, a degraded and down guidance banner, a Material 3 console, community health files. Shipped in 0.5.0: tokio 1.54.1 fix and a geographic, accessible zone map.
 
 1. **Operator signal on the map** (#184). Incident badges per zone first (frontend only), then a reconciliation panel.
    **Trade-off:** the panel needs a new endpoint on both backends and Go has no reconciliation job, so it ships Rust-only with an honest "not available" on Go (Rust is the reference backend, see ADR 0002).
