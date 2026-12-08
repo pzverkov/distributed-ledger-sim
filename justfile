@@ -22,9 +22,9 @@ cover-go:
 test-rust:
     cd rust/sim && cargo test
 
-# Build web (type-check + bundle)
+# Test the demo rules, then type-check and bundle
 test-web:
-    cd web && npm run build
+    cd web && npm test && npm run build
 
 # -- Linting -------------------------------------------------------
 

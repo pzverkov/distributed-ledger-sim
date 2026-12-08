@@ -1,8 +1,19 @@
+import { isDemo } from "../lib/api";
+
+const QUICKSTART = "https://github.com/pzverkov/distributed-ledger-sim#quickstart";
+
 export function ConnBanner({ connStatus, lastUpdated }: { connStatus: string; lastUpdated: Date | null }) {
+  if (isDemo()) {
+    return (
+      <div className="conn-banner demo">
+        Demo: simulated in your browser, reload to reset. <a href={QUICKSTART}>Run the real backends</a>
+      </div>
+    );
+  }
   if (connStatus === "offline" && !lastUpdated) {
     return (
       <div className="conn-banner offline">
-        No backend connected, so zone status is unknown. <a href="https://github.com/pzverkov/distributed-ledger-sim#quickstart">Run one locally</a> or set the API address above.
+        No backend connected, so zone status is unknown. <a href={QUICKSTART}>Run one locally</a> or set the API address above.
       </div>
     );
   }
