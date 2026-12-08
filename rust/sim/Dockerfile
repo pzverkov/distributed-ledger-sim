@@ -1,4 +1,4 @@
-FROM rust:1.93-bookworm@sha256:7c4ae649a84014c467d79319bbf17ce2632ae8b8be123ac2fb2ea5be46823f31 AS build
+FROM rust:1.100-bookworm@sha256:e8e9a26557403bec5a37ba8b0c3f57ec0992f984ade7dee820071ab418a86b85 AS build
 # Set REDPANDA=1 to compile the Kafka-API broker (links librdkafka via cmake).
 # Default build stays lean and pulls none of this.
 ARG REDPANDA=0

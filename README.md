@@ -16,7 +16,7 @@ A production-flavored simulation backend for a "time-currency" double-entry ledg
 Two backends sharing one HTTP API (validated in CI by Schemathesis). The Rust
 backend is ahead in messaging and periodic ops jobs; see the [parity matrix](docs/parity-matrix.md).
 - `rust/sim/` (Rust edition 2024) - reference implementation, owns messaging and ops ([ADR 0002](docs/adr/0002-rust-reference-backend.md))
-- `go/` (Go 1.26+) - compatible HTTP implementation, full API parity
+- `go/` (Go 1.27+) - compatible HTTP implementation, full API parity
 
 ## Dashboard (web/)
 
@@ -34,7 +34,7 @@ Open: http://localhost:5173
 
 ## Quickstart
 
-Requirements: Docker + Docker Compose, Go 1.26+ and/or Rust stable.
+Requirements: Docker + Docker Compose, Go 1.27+ and/or Rust stable.
 
 ```bash
 just infra-up        # start Postgres, NATS, Flyway, both backends, observability stack
