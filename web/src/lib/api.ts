@@ -17,7 +17,18 @@ type ReqInit = {
   headers?: Record<string, string>;
 };
 
+/** The public Pages build runs against an in-browser stand-in until an API address is set. */
+export function isDemo(): boolean {
+  return import.meta.env.VITE_DEMO === "1" && !getApiBase();
+}
+
+let demo: Promise<(method: string, path: string, body?: any, headers?: Record<string, string>) => any> | undefined;
+
 export async function api<T = any>(path: string, init?: ReqInit): Promise<T> {
+  if (import.meta.env.VITE_DEMO === "1" && isDemo()) {
+    demo ??= import("../demo").then(m => m.createDemo({ seed: true }));
+    return (await demo)(init?.method || "GET", path, init?.body, init?.headers) as T;
+  }
   const base = getApiBase();
   const url = (base ? base.replace(/\/$/, "") : "") + path;
 

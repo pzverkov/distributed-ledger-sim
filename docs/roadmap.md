@@ -104,8 +104,8 @@ We start as a monorepo for speed. Later, we split without rewriting.
 
 Shipped in 0.8.1: a restored ledger reconciles, builds on Go 1.27 and Rust 1.100. Shipped in 0.8.0: runbook checklists, a ledger reconciliation panel, attested release files with SBOMs. Shipped in 0.7.1: patched Rust crates, a faster Rust outbox publisher. Shipped in 0.7.0: opposing transfers no longer deadlock, Rust declared the reference backend. Shipped in 0.6.0: incident badges on the zone map, a degraded and down guidance banner, a Material 3 console, community health files. Shipped in 0.5.0: tokio 1.54.1 fix and a geographic, accessible zone map.
 
-1. **A public demo that works without a server.** A demo mode in the console: an in-browser stand-in for the API, labelled as simulated.
-   **Trade-off:** a second, smaller copy of API behaviour to keep in step. It demonstrates the console and proves nothing about ledger correctness, which stays with CI.
+1. **Console layout polish** on Material 3 with our own CSS: operator settings out of the header, a status button group, denser zone cards.
+   **Trade-off:** no component library. Material 3 Expressive has no official web implementation, so we borrow only what helps an operator.
 2. **Hosted EU backend** (Phase 1, `docs/preflight.md`). The Rust backend with a managed Postgres behind the same console.
    **Trade-off:** a monthly database bill, a cloud account to run and a public write path to defend.
 

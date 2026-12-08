@@ -271,6 +271,8 @@ input[type="range"], input[type="checkbox"]{ accent-color: var(--accent); }
   font-weight: 500;
 }
 .conn-banner.offline{ background: var(--bad-container); color: #ffd9d5; }
+.conn-banner.demo{ background: var(--surface-highest); color: var(--text); }
+.conn-banner.demo a{ color: var(--accent); text-decoration: underline; }
 .conn-banner.loading{ background: var(--accent-container); color: #b6f2d1; }
 
 /* zone map */

@@ -31,6 +31,8 @@ The dashboard is built with `base: "./"` so it works from a Pages subpath.
 
 Set the API base in the UI header, or provide `VITE_API_BASE` at build time.
 
+The public page is built with `VITE_DEMO=1`: `src/demo.ts` answers the API from memory until someone sets an API address. It mirrors what a visitor can trigger, not the backend's guarantees. Try it locally with `VITE_DEMO=1 npm run dev`.
+
 ## CORS
 
 If you host the dashboard on GitHub Pages and the backend elsewhere, set:
