@@ -20,7 +20,7 @@ export function ConnBanner({ connStatus, lastUpdated }: { connStatus: string; la
   if (connStatus === "offline") {
     return (
       <div className="conn-banner offline">
-        Backend unreachable. Last data: {lastUpdated!.toLocaleTimeString()}. Retrying automatically...
+        Backend unreachable. Last data: {lastUpdated!.toISOString().slice(11, 19)} UTC. Retrying automatically...
       </div>
     );
   }

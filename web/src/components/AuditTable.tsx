@@ -1,26 +1,19 @@
-import { AuditEntry } from "../types";
+import { createColumnHelper } from "@tanstack/react-table";
+import type { AuditEntry } from "../types";
 import { fmtRfc3339 } from "../lib/time";
+import { CopyId } from "./CopyId";
+import { DataTable, features } from "./DataTable";
+
+const col = createColumnHelper<typeof features, AuditEntry>();
+
+const columns = col.columns([
+  col.accessor("created_at", { header: "Time", cell: c => <span className="small">{fmtRfc3339(c.getValue())}</span> }),
+  col.accessor("actor", { header: "Actor", cell: c => <span className="mono">{c.getValue()}</span> }),
+  col.accessor("action", { header: "Action" }),
+  col.accessor("target_id", { header: "Target", cell: c => <CopyId value={c.getValue()} /> }),
+  col.accessor(a => a.reason ?? "", { id: "reason", header: "Reason" }),
+]);
 
 export function AuditTable({ audit }: { audit: AuditEntry[] }) {
-  return (
-    <div className="card inner" style={{ marginTop: 12 }}>
-      <div className="card-h"><h2>Audit trail (zone)</h2><div className="kv"><span className="small">{audit.length} rows</span></div></div>
-      <div className="card-b">
-        <table className="table">
-          <thead><tr><th>Time</th><th>Actor</th><th>Action</th><th>Reason</th></tr></thead>
-          <tbody>
-            {audit.map(a => (
-              <tr key={a.id}>
-                <td className="small">{fmtRfc3339(a.created_at)}</td>
-                <td className="small mono">{a.actor}</td>
-                <td className="small">{a.action}</td>
-                <td className="small">{a.reason || ""}</td>
-              </tr>
-            ))}
-            {audit.length === 0 ? <tr><td colSpan={4} className="small">No audit entries yet.</td></tr> : null}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  );
+  return <DataTable title="Audit trail (zone)" data={audit} columns={columns} getRowId={a => a.id} empty="No audit entries yet." filterHint="Filter by actor, action or id" />;
 }

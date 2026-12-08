@@ -150,7 +150,7 @@ export function createDemo({ seed = false } = {}) {
   function route(method: string, path: string, body: any, actor: string): unknown {
     const url = new URL(path, "http://demo");
     const [, resource, id, sub, verb] = url.pathname.split("/").filter(Boolean); // the first part is "v1"
-    const limit = Number(url.searchParams.get("limit")) || 200;
+    const limit = Number(url.searchParams.get("limit")) || (resource === "transactions" ? 100 : 200); // the backends' default page
     const get = method === "GET";
 
     if (get && resource === "version") return { service: "demo", language: "demo", version: "browser" };

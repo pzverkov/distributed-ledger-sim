@@ -9,9 +9,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - The public console runs a demo in the browser: transfers, zone controls, spool and incidents, labelled as simulated
+- Operator console with Zones, Incidents and Ledger views, a ten-zone warning strip, full ids and the money behind each alert
+
+### Changed
+- Console times show in UTC
 
 ### Fixed
 - Rust returns the related transaction on incidents, as Go does
+- Console shows negative balances instead of 0s
+- Console notifications clear while auto refresh runs
 - Restore refuses a file that is not a snapshot; it used to empty the ledger
 - Rust restores snapshots up to 32 MiB, matching Go
 - A ledger past 20000 accounts refuses to export instead of dropping accounts

@@ -14,7 +14,8 @@ function Toast(props: { item: ToastMsg; onRemove: (id: string) => void }) {
   useEffect(() => {
     const h = setTimeout(() => props.onRemove(props.item.id), 4500);
     return () => clearTimeout(h);
-  }, [props]);
+    // Keyed on the toast alone: depending on props restarted the timer on every refresh.
+  }, [props.item.id]);
 
   return (
     <div className="toast">
