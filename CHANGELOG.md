@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-08
+
+Reconciliation no longer reports false mismatches after a snapshot restore. Upgrading needs no action; building from source now takes Go 1.27 and Rust 1.100.
+
 ### Fixed
 - A restored ledger reconciles: restore records balances as one opening entry instead of leaving every account in drift
 
