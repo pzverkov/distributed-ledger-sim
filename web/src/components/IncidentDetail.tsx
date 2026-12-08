@@ -96,7 +96,7 @@ export function IncidentDetail({ incident, zones, controls, spool, audit, balanc
         ) : null}
 
         <section className="tile">
-        <h3>Money involved</h3>
+        <h3>Time involved</h3>
         {txn === null ? <p className="small">No transaction is linked to this incident.</p>
           : txn === "loading" ? <p className="small">Loading the transaction...</p>
           : txn === "failed" ? <p className="small">The linked transaction could not be loaded.</p>
@@ -109,12 +109,12 @@ export function IncidentDetail({ incident, zones, controls, spool, audit, balanc
                   const balance = balances.find(b => b.account_id === account);
                   return (
                     <div key={account}>
-                      <div><code className="mono">{account}</code> | balance now <strong>{balance ? balance.balance_units.toLocaleString() : "unknown"}</strong></div>
+                      <div><code className="mono">{account}</code> | balance now <strong>{balance ? fmtUnits(balance.balance_units) : "unknown"}</strong></div>
                       {past.length === 0 ? <div className="small">No other transfers found.</div> : (
                         <ul className="plain">
                           {past.map(t => (
                             <li key={t.id}>
-                              <span className="small">{age(t.created_at)} ago</span> {t.from_account === account ? "sent" : "received"} {t.amount_units.toLocaleString()} {t.from_account === account ? "to" : "from"} <code className="mono">{t.from_account === account ? t.to_account : t.from_account}</code>
+                              <span className="small">{age(t.created_at)} ago</span> {t.from_account === account ? "sent" : "received"} {fmtUnits(t.amount_units)} {t.from_account === account ? "to" : "from"} <code className="mono">{t.from_account === account ? t.to_account : t.from_account}</code>
                               <div><CopyId value={t.id} /></div>
                             </li>
                           ))}

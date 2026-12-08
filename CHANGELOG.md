@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - The public console runs a demo in the browser: transfers, zone controls, spool and incidents, labelled as simulated
-- Operator console with Zones, Incidents and Ledger views, a ten-zone warning strip, full ids and the money behind each alert
+- Operator console with Zones, Incidents and Ledger views, a ten-zone warning strip, full ids and the time transfer behind each alert
 
 ### Changed
 - Console times show in UTC
