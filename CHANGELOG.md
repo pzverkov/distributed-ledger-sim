@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The public console runs a demo in the browser: transfers, zone controls, spool and incidents, labelled as simulated
 
 ### Fixed
+- Rust returns the related transaction on incidents, as Go does
 - Restore refuses a file that is not a snapshot; it used to empty the ledger
 - Rust restores snapshots up to 32 MiB, matching Go
 - A ledger past 20000 accounts refuses to export instead of dropping accounts

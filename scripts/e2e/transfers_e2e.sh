@@ -61,6 +61,13 @@ echo "transaction_id=$TXN_ID"
 wait_for "fraud incident recorded" \
   "SELECT count(*) FROM incidents WHERE related_txn_id='$TXN_ID'::uuid AND title='Large time transfer'" 1
 
+# the incident names its transaction on both backends, so an operator can open it
+for url in "$BASE_URL" "${GO_URL:-http://localhost:8080}"; do
+  linked="$(curl -fsS "$url/v1/zones/$ZONE/incidents" | python3 -c "import sys,json;print(sum(i.get('related_txn_id')=='$TXN_ID' for i in json.load(sys.stdin)['incidents']))")"
+  [ "$linked" = 1 ] || { echo "FAIL: incident from $url does not link transaction $TXN_ID" >&2; exit 1; }
+  echo "ok: incident links its transaction on $url"
+done
+
 # analytics consumer -> zone aggregate (>=1 event for the zone)
 wait_for "analytics stats present for $ZONE" \
   "SELECT (event_count>0)::int FROM zone_event_stats WHERE zone_id='$ZONE'" 1

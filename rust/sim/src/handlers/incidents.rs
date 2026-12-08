@@ -25,6 +25,7 @@ fn format_incident(r: &tokio_postgres::Row) -> serde_json::Value {
     json!({
         "id": r.get::<_, String>("id"),
         "zone_id": r.get::<_, String>("zone_id"),
+        "related_txn_id": r.get::<_, Option<String>>("related_txn_id"),
         "severity": r.get::<_, String>("severity"),
         "status": r.get::<_, String>("status"),
         "title": r.get::<_, String>("title"),
@@ -40,7 +41,7 @@ pub async fn list_incidents_by_zone(
     let client = st.db.get().await?;
     let rows = client
         .query(
-            "SELECT id::text, zone_id, severity, status, title, details, detected_at FROM incidents WHERE zone_id=$1 ORDER BY detected_at DESC LIMIT 200",
+            "SELECT id::text, zone_id, related_txn_id::text, severity, status, title, details, detected_at FROM incidents WHERE zone_id=$1 ORDER BY detected_at DESC LIMIT 200",
             &[&zone_id],
         )
         .await?;
@@ -57,7 +58,7 @@ pub async fn list_recent_incidents(
     let client = st.db.get().await?;
     let rows = client
         .query(
-            "SELECT id::text, zone_id, severity, status, title, details, detected_at FROM incidents ORDER BY detected_at DESC LIMIT $1",
+            "SELECT id::text, zone_id, related_txn_id::text, severity, status, title, details, detected_at FROM incidents ORDER BY detected_at DESC LIMIT $1",
             &[&limit],
         )
         .await?;
@@ -73,7 +74,7 @@ pub async fn get_incident(
     let client = st.db.get().await?;
     let row = client
         .query_one(
-            "SELECT id::text, zone_id, severity, status, title, details, detected_at FROM incidents WHERE id=$1::text::uuid",
+            "SELECT id::text, zone_id, related_txn_id::text, severity, status, title, details, detected_at FROM incidents WHERE id=$1::text::uuid",
             &[&incident_id],
         )
         .await
@@ -118,7 +119,7 @@ pub async fn apply_incident_action(
     // Lock the row: details is rewritten whole, so concurrent actions must queue.
     let current = tx
         .query_one(
-            "SELECT id::text, zone_id, severity, status, title, details, detected_at FROM incidents WHERE id=$1::text::uuid FOR UPDATE",
+            "SELECT id::text, zone_id, related_txn_id::text, severity, status, title, details, detected_at FROM incidents WHERE id=$1::text::uuid FOR UPDATE",
             &[&incident_id],
         )
         .await
@@ -174,7 +175,7 @@ pub async fn apply_incident_action(
 
     let updated = tx
         .query_one(
-            "UPDATE incidents SET status=$2, details=$3::jsonb WHERE id=$1::text::uuid RETURNING id::text, zone_id, severity, status, title, details, detected_at",
+            "UPDATE incidents SET status=$2, details=$3::jsonb WHERE id=$1::text::uuid RETURNING id::text, zone_id, related_txn_id::text, severity, status, title, details, detected_at",
             &[&incident_id, &new_status, &details],
         )
         .await?;
