@@ -7,7 +7,7 @@ use axum::{
 use serde_json::json;
 use std::env;
 
-use crate::config::THROTTLE_MAX_PCT;
+use crate::config::{MAX_SNAPSHOT_ACCOUNTS, THROTTLE_MAX_PCT};
 use crate::error::AppError;
 use crate::state::AppState;
 use crate::util::fmt_rfc3339;
@@ -143,7 +143,12 @@ pub async fn snapshot(
     snap["zone_controls"] = json!(ctrls);
 
     // accounts + balances
-    let rows = client.query("SELECT a.id, a.zone_id, COALESCE(b.balance_units,0) as balance_units FROM accounts a LEFT JOIN balances b ON b.account_id=a.id ORDER BY a.id LIMIT 20000", &[]).await?;
+    let rows = client.query("SELECT a.id, a.zone_id, COALESCE(b.balance_units,0) as balance_units FROM accounts a LEFT JOIN balances b ON b.account_id=a.id ORDER BY a.id LIMIT $1", &[&(MAX_SNAPSHOT_ACCOUNTS as i64 + 1)]).await?;
+    if rows.len() > MAX_SNAPSHOT_ACCOUNTS {
+        return Err(AppError::Conflict(format!(
+            "more than {MAX_SNAPSHOT_ACCOUNTS} accounts; use a database backup"
+        )));
+    }
     let accts: Vec<serde_json::Value> = rows.iter().map(|r| {
         json!({"id": r.get::<_,String>("id"), "zone_id": r.get::<_,String>("zone_id"), "balance_units": r.get::<_,i64>("balance_units")})
     }).collect();
@@ -200,12 +205,26 @@ INSERT INTO postings(txn_id, account_id, direction, amount_units)
 SELECT t.id, b.account_id, CASE WHEN b.balance_units > 0 THEN 'CREDIT' ELSE 'DEBIT' END, ABS(b.balance_units)
 FROM t, balances b WHERE b.balance_units <> 0";
 
+/// Restore truncates the ledger, so anything that is not a snapshot is refused before it starts.
+fn check_snapshot(snap: &serde_json::Value) -> Result<(), AppError> {
+    let v2 = snap.get("version").and_then(|v| v.as_str()) == Some("v2");
+    let complete = ["zones", "accounts"]
+        .iter()
+        .all(|k| snap.get(k).is_some_and(|v| v.is_array()));
+    if v2 && complete {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest("not a v2 snapshot".into()))
+    }
+}
+
 pub async fn restore(
     State(st): State<AppState>,
     headers: HeaderMap,
     Json(snap): Json<serde_json::Value>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     admin_guard(&st, &headers)?;
+    check_snapshot(&snap)?;
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
 
@@ -368,8 +387,9 @@ pub async fn restore(
 
 #[cfg(test)]
 mod tests {
-    use super::{actor_from_headers, constant_time_eq};
+    use super::{actor_from_headers, check_snapshot, constant_time_eq};
     use axum::http::HeaderMap;
+    use serde_json::json;
 
     #[test]
     fn constant_time_eq_matches_only_equal_bytes() {
@@ -378,6 +398,20 @@ mod tests {
         assert!(!constant_time_eq(b"secret-key", b"secret-ke"));
         assert!(!constant_time_eq(b"", b"x"));
         assert!(constant_time_eq(b"", b""));
+    }
+
+    #[test]
+    fn only_a_v2_snapshot_may_replace_the_ledger() {
+        assert!(check_snapshot(&json!({"version": "v2", "zones": [], "accounts": []})).is_ok());
+        for bad in [
+            json!({}),
+            json!([]),
+            json!({"hello": "wrong file"}),
+            json!({"version": "v2", "zones": []}),
+            json!({"version": "v1", "zones": [], "accounts": []}),
+        ] {
+            assert!(check_snapshot(&bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

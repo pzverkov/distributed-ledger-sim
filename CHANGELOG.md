@@ -8,6 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Fixed
+- Restore refuses a file that is not a snapshot; it used to empty the ledger
+- Rust restores snapshots up to 32 MiB, matching Go
+- A ledger past 20000 accounts refuses to export instead of dropping accounts
+- The console asks before it restores
 - The console reports an unreachable backend and shows zones as unknown, not DOWN
 
 ### Security

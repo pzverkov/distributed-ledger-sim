@@ -26,7 +26,7 @@
 - **Idempotency key + payload hash**: same request_id with different body => **409 conflict**
 - **Transactional Outbox**: avoids "DB commit but event missing"
 - **Inbox dedup (consumer,event_id PK)**: makes consumers safe under at-least-once
-- **Request body caps**: Go reads at most 1 MiB (32 MiB for snapshot restore); Rust applies the axum default of 2 MiB
+- **Request body caps**: Go reads at most 1 MiB (32 MiB for snapshot restore); Rust applies the axum default of 2 MiB (32 MiB for snapshot restore)
 - **Message size limits** (recommended): enforce in NATS
 - **Validation**: amount_units > 0, known zone, zone DOWN blocks transfers
 - **Least privilege** (recommended): separate DB users for app vs migrator
