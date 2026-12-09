@@ -50,7 +50,7 @@ export function TriageQueue({ groups, zones, selectedId, showResolved, onShowRes
                     <Severity level={i.severity} />
                     <span className="qtitle">{i.title}</span>
                     <code className="mono small qid">{i.id}</code>
-                    <span className="small">{i.status.toLowerCase()}{i.details?.assignee ? ` | ${i.details.assignee}` : ""}</span>
+                    <span className="small qstate">{i.status.toLowerCase()}{i.details?.assignee ? ` | ${i.details.assignee}` : ""}</span>
                     <span className="small" title={fmtRfc3339(i.detected_at)}>{age(i.detected_at)}</span>
                   </button>
                   {i.id === selectedId ? detail : null}

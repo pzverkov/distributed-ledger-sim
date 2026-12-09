@@ -30,7 +30,7 @@ export function Annunciator({ zones, open, selectedId, radius, onSelect }: Props
           >
             <span className="code">{meta.id.slice(5).toUpperCase()}</span>
             <span className="state">{status}</span>
-            <span className="count">{count ? `${count} open` : "-"}</span>
+            <span className={count ? "count" : "count none"}>{count ? `${count} open` : "-"}</span>
           </button>
         );
       })}
