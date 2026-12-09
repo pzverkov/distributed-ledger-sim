@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-09
+
+Restoring the wrong file no longer empties the ledger, so upgrade. Operators get a rebuilt console that works on phones, and the public page runs a demo.
+
+### Upgrade notes
+- Restore answers 400 to anything that is not a v2 snapshot with `zones` and `accounts`. Send a file that snapshot export produced.
+- Snapshot export answers 409 past 20000 accounts; it used to drop the rest without saying so.
+
 ### Added
 - The public console runs a demo in the browser: transfers, zone controls, spool and incidents, labelled as simulated
 - Operator console with Zones, Incidents and Ledger views, a ten-zone warning strip, full ids and the time transfer behind each alert

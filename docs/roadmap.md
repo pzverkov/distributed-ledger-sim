@@ -102,9 +102,7 @@ We start as a monorepo for speed. Later, we split without rewriting.
 
 ## Next Up (ordered by product value per effort)
 
-Shipped in 0.8.1: a restored ledger reconciles, builds on Go 1.27 and Rust 1.100. Shipped in 0.8.0: runbook checklists, a ledger reconciliation panel, attested release files with SBOMs. Shipped in 0.7.1: patched Rust crates, a faster Rust outbox publisher. Shipped in 0.7.0: opposing transfers no longer deadlock, Rust declared the reference backend. Shipped in 0.6.0: incident badges on the zone map, a degraded and down guidance banner, a Material 3 console, community health files. Shipped in 0.5.0: tokio 1.54.1 fix and a geographic, accessible zone map.
-
-Merged for the next release: a demo on the public console, a restore that refuses anything but a snapshot, an operator console built around zones and incident triage with our own CSS.
+Shipped in 0.9.0: a restore that refuses anything but a snapshot, an operator console built around zones and incident triage with our own CSS, a demo on the public page. Shipped in 0.8.1: a restored ledger reconciles, builds on Go 1.27 and Rust 1.100. Shipped in 0.8.0: runbook checklists, a ledger reconciliation panel, attested release files with SBOMs. Shipped in 0.7.1: patched Rust crates, a faster Rust outbox publisher. Shipped in 0.7.0: opposing transfers no longer deadlock, Rust declared the reference backend. Shipped in 0.6.0: incident badges on the zone map, a degraded and down guidance banner, a Material 3 console, community health files. Shipped in 0.5.0: tokio 1.54.1 fix and a geographic, accessible zone map.
 
 1. **Hosted EU backend** (Phase 1, `docs/preflight.md`). The Rust backend with a managed Postgres behind the same console.
    **Trade-off:** a monthly database bill, a cloud account to run and a public write path to defend.
