@@ -1,4 +1,13 @@
 version: 2
+
+# Policy: track major.minor, not every patch.
+# - Patch bumps are off for npm, cargo and gomod (allow without semver-patch).
+#   Security updates ignore this filter, and the daily Security Checks run
+#   (govulncheck, cargo audit, npm audit) flags any fixed patch we need.
+# - Minor bumps arrive as one PR per ecosystem per week, after a 7 day cooldown.
+# - Major bumps stay one PR each so each gets a migration review.
+# - Docker digests move monthly in one PR.
+# - Actions stay on a weekly group with no cooldown, so a fixed action lands fast.
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -13,6 +22,14 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/web"
+    allow:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+    groups:
+      npm-minor:
+        update-types: ["minor"]
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"
       day: "monday"
@@ -21,6 +38,14 @@ updates:
 
   - package-ecosystem: "gomod"
     directory: "/go"
+    allow:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+    groups:
+      go-minor:
+        update-types: ["minor"]
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"
       day: "monday"
@@ -29,6 +54,14 @@ updates:
 
   - package-ecosystem: "cargo"
     directory: "/rust/sim"
+    allow:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+    groups:
+      cargo-minor:
+        update-types: ["minor"]
+    cooldown:
+      default-days: 7
     schedule:
       interval: "weekly"
       day: "monday"
@@ -37,8 +70,8 @@ updates:
 
   - package-ecosystem: "docker"
     directories: ["/go", "/rust/sim"]
+    groups:
+      docker:
+        patterns: ["*"]
     schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "09:00"
-      timezone: "Europe/Madrid"
+      interval: "monthly"
