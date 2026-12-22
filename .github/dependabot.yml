@@ -1,13 +1,13 @@
 version: 2
 
 # Policy: track major.minor, not every patch.
-# - Patch bumps are off for npm, cargo and gomod (allow without semver-patch).
-#   Security updates ignore this filter, and the daily Security Checks run
+# - Patch bumps are off for npm, cargo and gomod (ignore semver-patch).
+#   Security updates skip that rule, and the daily Security Checks run
 #   (govulncheck, cargo audit, npm audit) flags any fixed patch we need.
 # - Minor bumps arrive as one PR per ecosystem per week, after a 7 day cooldown.
 # - Major bumps stay one PR each so each gets a migration review.
 # - Docker digests move monthly in one PR.
-# - Actions stay on a weekly group with no cooldown, so a fixed action lands fast.
+# - Actions stay on a weekly group with the default 3 day cooldown.
 updates:
   - package-ecosystem: "github-actions"
     directory: "/"
@@ -22,9 +22,9 @@ updates:
 
   - package-ecosystem: "npm"
     directory: "/web"
-    allow:
+    ignore:
       - dependency-name: "*"
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+        update-types: ["version-update:semver-patch"]
     groups:
       npm-minor:
         update-types: ["minor"]
@@ -38,12 +38,9 @@ updates:
 
   - package-ecosystem: "gomod"
     directory: "/go"
-    allow:
-      - dependency-type: "direct"
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
-      # Keeps security updates for transitive dependencies.
-      - dependency-type: "indirect"
-        update-types: ["version-update:semver-major"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-patch"]
     groups:
       go-minor:
         update-types: ["minor"]
@@ -57,12 +54,9 @@ updates:
 
   - package-ecosystem: "cargo"
     directory: "/rust/sim"
-    allow:
-      - dependency-type: "direct"
-        update-types: ["version-update:semver-minor", "version-update:semver-major"]
-      # Keeps security updates for transitive dependencies.
-      - dependency-type: "indirect"
-        update-types: ["version-update:semver-major"]
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-patch"]
     groups:
       cargo-minor:
         update-types: ["minor"]
