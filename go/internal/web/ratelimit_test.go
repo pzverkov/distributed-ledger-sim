@@ -57,7 +57,12 @@ func TestClientKeyIgnoresXFFUnlessTrusted(t *testing.T) {
 	if got := newRateLimiter(1, false).clientKey(r); got != "198.51.100.9" {
 		t.Fatalf("untrusted clientKey = %q, want peer 198.51.100.9", got)
 	}
-	if got := newRateLimiter(1, true).clientKey(r); got != "203.0.113.7" {
-		t.Fatalf("trusted clientKey = %q, want 203.0.113.7", got)
+	// The caller controls every entry but the one the proxy appends.
+	if got := newRateLimiter(1, true).clientKey(r); got != "10.0.0.1" {
+		t.Fatalf("trusted clientKey = %q, want the appended 10.0.0.1", got)
+	}
+	r.Header.Add("X-Forwarded-For", "192.0.2.44")
+	if got := newRateLimiter(1, true).clientKey(r); got != "192.0.2.44" {
+		t.Fatalf("clientKey with a second header line = %q, want 192.0.2.44", got)
 	}
 }

@@ -84,7 +84,7 @@ local stack; see `infra/.env.example`.
 | `ADMIN_KEY` | (unset = admin disabled) | Guards operator/admin endpoints (`X-Admin-Key`) |
 | `APP_ENV` | (unset) | `production` rejects a weak/unset `ADMIN_KEY` at startup |
 | `RATE_LIMIT_RPS` | `50` | Per-client rate on `POST /v1/transfers`; `0` disables |
-| `TRUST_PROXY_HEADERS` | `false` | Honor `X-Forwarded-For`/`X-Real-IP` for the rate-limit key (set only behind a trusted proxy) |
+| `TRUST_PROXY_HEADERS` | `false` | Key the rate limit on the last `X-Forwarded-For` entry, then `X-Real-IP` (set only behind one trusted proxy that appends it) |
 | `CORS_ALLOW_ORIGINS` | localhost dev origins | Comma-separated allowed origins |
 
 Operator mutations (zone status/controls, spool replay, incident actions) and
