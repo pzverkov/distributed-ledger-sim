@@ -8,6 +8,8 @@ use crate::handlers::reconciliation::Report;
 pub struct AppState {
     pub db: Pool,
     pub admin_key: Option<String>,
+    /// Refuse new public transfers once this many are stored. 0 means no limit.
+    pub max_stored_transfers: i64,
     pub registry: Arc<prometheus::Registry>,
     pub metrics: Arc<Metrics>,
     /// Last result of the background reconciliation job.

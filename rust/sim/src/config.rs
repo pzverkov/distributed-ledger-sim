@@ -37,6 +37,20 @@ pub const DLQ_RETENTION_SECS: i64 = 30 * 24 * 3600;
 /// `RATE_LIMIT_RPS` is unset. `0` disables limiting.
 pub const DEFAULT_RATE_LIMIT_RPS: u32 = 50;
 
+/// Largest transfer request body accepted on the public write path.
+pub const MAX_TRANSFER_BYTES: usize = 16 << 10;
+
+/// Parse `MAX_STORED_TRANSFERS`. Unset means no limit (0). A value that does not
+/// parse is an error: a safety limit must not silently turn itself off.
+pub fn parse_max_stored_transfers(value: Option<&str>) -> Result<i64, String> {
+    match value {
+        None | Some("") => Ok(0),
+        Some(v) => v.parse::<i64>().ok().filter(|n| *n >= 0).ok_or_else(|| {
+            format!("MAX_STORED_TRANSFERS must be a whole number, 0 or greater (got {v})")
+        }),
+    }
+}
+
 /// Schema version stamped on every published event. Bump on a breaking change
 /// to the event envelope; consumers reject versions they do not support.
 pub const EVENT_SCHEMA_VERSION: i64 = 1;
@@ -97,5 +111,18 @@ mod tests {
     #[test]
     fn production_accepts_a_strong_admin_key() {
         assert!(check_admin_key("production", Some("s3cr3t-long-random-value")).is_ok());
+    }
+}
+
+#[cfg(test)]
+mod stored_limit_tests {
+    use super::parse_max_stored_transfers;
+
+    #[test]
+    fn invalid_limit_is_an_error_not_unlimited() {
+        assert_eq!(parse_max_stored_transfers(None), Ok(0));
+        assert_eq!(parse_max_stored_transfers(Some("10000")), Ok(10000));
+        assert!(parse_max_stored_transfers(Some("10k")).is_err());
+        assert!(parse_max_stored_transfers(Some("-5")).is_err());
     }
 }

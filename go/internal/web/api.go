@@ -129,6 +129,11 @@ type TransferSpooledResponse struct {
 func (a *API) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 	var req CreateTransferRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			http.Error(w, "request body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
 		http.Error(w, "bad json", 400)
 		return
 	}
@@ -166,6 +171,10 @@ func (a *API) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 		}
 		if ledger.IsZoneBlocked(err) {
 			http.Error(w, "zone blocked", http.StatusServiceUnavailable)
+			return
+		}
+		if ledger.IsStoreFull(err) {
+			http.Error(w, "transfer limit reached", http.StatusServiceUnavailable)
 			return
 		}
 		fail(w, err, 500)

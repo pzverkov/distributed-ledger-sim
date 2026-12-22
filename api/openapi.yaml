@@ -96,10 +96,12 @@ paths:
                 $ref: "#/components/schemas/TransferSpooledResponse"
         "409":
           description: Idempotency conflict
+        "413":
+          description: Body over 16 KiB
         "429":
           description: Rate limit exceeded
         "503":
-          description: Zone blocked
+          description: Zone blocked, or the stored transfer limit is reached
 
   /v1/balances:
     get:

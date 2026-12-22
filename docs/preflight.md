@@ -174,6 +174,8 @@ SSH in and install NATS (simple path: docker):
 gcloud compute ssh "$NATS_VM_EU" --zone="europe-west1-b" --project "$PROJECT_ID"
 ```
 
+Do not add a firewall rule that opens 4222 or 8222 to the internet; connect Cloud Run to the VM over its internal address (Direct VPC egress).
+
 Inside VM:
 
 ```bash
@@ -219,7 +221,20 @@ Set:
 
 ## 11) First deploy (EU only)
 
-Push to `main`. CI should deploy `tlsim-api-eu` and output a `run.app` URL.
+The repo has no deploy workflow yet. Build `rust/sim/Dockerfile`, push the image to the registry from step 3 and deploy it as `tlsim-api-eu` with `gcloud run deploy`.
+
+A public service needs these settings:
+
+| Variable | Value |
+| --- | --- |
+| `APP_ENV` | `production` |
+| `ADMIN_KEY` | from Secret Manager |
+| `TRUST_PROXY_HEADERS` | `true` (Cloud Run appends the client address; revisit if a load balancer goes in front) |
+| `RATE_LIMIT_RPS` | `5` |
+| `MAX_STORED_TRANSFERS` | `10000` |
+
+The rate limit is per instance, so set `--max-instances` as well.
+To reset the demo, restore a seed snapshot with the admin key.
 
 Point the dashboard to it:
 - `VITE_API_BASE=https://tlsim-api-eu-xxxxx.run.app`

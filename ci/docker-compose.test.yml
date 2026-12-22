@@ -43,6 +43,7 @@ services:
       - ADMIN_KEY=test-admin-key
       # Disable rate limiting so contract-test fuzzing is not throttled.
       - RATE_LIMIT_RPS=0
+      - MAX_STORED_TRANSFERS=${MAX_STORED_TRANSFERS:-0}
     ports:
       - "8080:8080"
 
@@ -63,5 +64,6 @@ services:
       - ADMIN_KEY=test-admin-key
       # Disable rate limiting so contract-test fuzzing is not throttled.
       - RATE_LIMIT_RPS=0
+      - MAX_STORED_TRANSFERS=${MAX_STORED_TRANSFERS:-0}
     ports:
       - "8081:8081"

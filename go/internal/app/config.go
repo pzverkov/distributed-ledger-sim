@@ -18,6 +18,8 @@ type Config struct {
 	AppEnv           string
 	RateLimitRPS     int
 	TrustProxy       bool
+	// MaxStoredTransfers is -1 when MAX_STORED_TRANSFERS does not parse.
+	MaxStoredTransfers int
 }
 
 // Default per-client request rate (tokens/sec) on the public write path when
@@ -44,6 +46,13 @@ func LoadConfigFromEnv() Config {
 			cfg.RateLimitRPS = n
 		}
 	}
+	if v := os.Getenv("MAX_STORED_TRANSFERS"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			n = -1
+		}
+		cfg.MaxStoredTransfers = n
+	}
 	cfg.TrustProxy = os.Getenv("TRUST_PROXY_HEADERS") == "true" || os.Getenv("TRUST_PROXY_HEADERS") == "1"
 	if cfg.CorsAllowOrigins == "" {
 		cfg.CorsAllowOrigins = "http://localhost:5173,http://localhost:4173"
@@ -64,6 +73,10 @@ var weakAdminKeys = map[string]bool{
 // admin key must be set and must not be a known weak default. A no-op outside
 // production so the local demo keeps working with its dev defaults.
 func (c Config) Validate() error {
+	// A safety limit that silently turns itself off is worse than a refusal to start.
+	if c.MaxStoredTransfers < 0 {
+		return errors.New("MAX_STORED_TRANSFERS must be a whole number, 0 or greater")
+	}
 	if c.AppEnv != "production" {
 		return nil
 	}

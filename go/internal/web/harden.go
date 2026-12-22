@@ -9,16 +9,20 @@ import (
 )
 
 const (
-	maxBodyBytes    = 1 << 20
-	maxRestoreBytes = 32 << 20 // admin-gated snapshot upload
+	maxBodyBytes     = 1 << 20
+	maxRestoreBytes  = 32 << 20 // admin-gated snapshot upload
+	maxTransferBytes = 16 << 10 // public write path
 )
 
 // LimitBody caps how much of a request body any handler can read.
 func LimitBody(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		limit := int64(maxBodyBytes)
-		if r.URL.Path == "/v1/sim/restore" {
+		switch r.URL.Path {
+		case "/v1/sim/restore":
 			limit = maxRestoreBytes
+		case "/v1/transfers":
+			limit = maxTransferBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
 		next.ServeHTTP(w, r)

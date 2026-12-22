@@ -17,6 +17,9 @@ import (
 type Ledger struct {
 	db  *pgxpool.Pool
 	log *slog.Logger
+	// MaxStoredTransfers refuses new public transfers once this many are applied
+	// or spooled. 0 means no limit.
+	MaxStoredTransfers int
 }
 
 func New(db *pgxpool.Pool, log *slog.Logger) *Ledger {
@@ -50,11 +53,13 @@ var (
 	ErrIdempotencyConflict = errors.New("idempotency conflict")
 	ErrZoneDown            = errors.New("zone down")
 	ErrZoneBlocked         = errors.New("zone blocked")
+	ErrStoreFull           = errors.New("transfer limit reached")
 )
 
 func IsIdempotencyConflict(err error) bool { return errors.Is(err, ErrIdempotencyConflict) }
 func IsZoneDown(err error) bool            { return errors.Is(err, ErrZoneDown) }
 func IsZoneBlocked(err error) bool         { return errors.Is(err, ErrZoneBlocked) }
+func IsStoreFull(err error) bool           { return errors.Is(err, ErrStoreFull) }
 
 func (l *Ledger) ListZones(ctx context.Context) ([]Zone, error) {
 	rows, err := l.db.Query(ctx, `SELECT id,name,status,updated_at FROM zones ORDER BY id`)
@@ -162,6 +167,21 @@ func (l *Ledger) CreateTransfer(ctx context.Context, in CreateTransferInput) (*T
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, err
+	}
+
+	// Replays returned above, so a full store still answers them.
+	// ponytail: counts up to the cap on every write, fine for a demo-sized cap;
+	// keep a counter if the cap grows past about 100k.
+	if l.MaxStoredTransfers > 0 {
+		var full bool
+		err = tx.QueryRow(ctx, `SELECT (SELECT count(*) FROM (SELECT 1 FROM transactions LIMIT $1) t)
+			+ (SELECT count(*) FROM (SELECT 1 FROM spooled_transfers LIMIT $1) s) >= $1`, l.MaxStoredTransfers).Scan(&full)
+		if err != nil {
+			return nil, nil, err
+		}
+		if full {
+			return nil, nil, ErrStoreFull
+		}
 	}
 
 	// blocked? -> spool if enabled
