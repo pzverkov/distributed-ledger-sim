@@ -87,14 +87,18 @@ impl RateLimiter {
     }
 
     /// Client key: the peer address, unless `trust_proxy` is set, in which case
-    /// the first X-Forwarded-For hop then X-Real-IP take precedence.
+    /// the last X-Forwarded-For entry then X-Real-IP take precedence. The last
+    /// entry is the one the proxy appended; a caller can forge the rest.
+    // ponytail: assumes one proxy hop. Behind two, clients share the inner
+    // proxy's key; add a hop count when a load balancer goes in front.
     fn client_key(&self, headers: &HeaderMap, peer: Option<SocketAddr>) -> String {
         if self.trust_proxy {
-            if let Some(xff) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok())
-                && let Some(first) = xff.split(',').next()
-                && !first.trim().is_empty()
+            if let Some(value) = headers.get_all("x-forwarded-for").iter().next_back()
+                && let Ok(xff) = value.to_str()
+                && let Some(last) = xff.rsplit(',').next()
+                && !last.trim().is_empty()
             {
-                return first.trim().to_string();
+                return last.trim().to_string();
             }
             if let Some(rip) = headers.get("x-real-ip").and_then(|v| v.to_str().ok())
                 && !rip.trim().is_empty()
@@ -180,10 +184,14 @@ mod tests {
     }
 
     #[test]
-    fn trusted_proxy_uses_leftmost_xff_hop() {
+    fn trusted_proxy_uses_the_address_the_proxy_appended() {
+        // The caller controls every entry but the one the proxy appends.
         let mut h = HeaderMap::new();
         h.insert("x-forwarded-for", "203.0.113.7, 10.0.0.1".parse().unwrap());
         let trusted = limiter(1, true);
-        assert_eq!(trusted.client_key(&h, None), "203.0.113.7");
+        assert_eq!(trusted.client_key(&h, None), "10.0.0.1");
+
+        h.append("x-forwarded-for", "192.0.2.44".parse().unwrap());
+        assert_eq!(trusted.client_key(&h, None), "192.0.2.44");
     }
 }

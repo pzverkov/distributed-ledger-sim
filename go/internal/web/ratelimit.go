@@ -97,12 +97,16 @@ func (rl *rateLimiter) evictLocked(now time.Time) {
 }
 
 // clientKey is the peer address, unless trustProxy is set, in which case the
-// first X-Forwarded-For hop then X-Real-IP take precedence.
+// last X-Forwarded-For entry then X-Real-IP take precedence. The last entry is
+// the one the proxy appended; a caller can forge the rest.
+// ponytail: assumes one proxy hop. Behind two, clients share the inner proxy's
+// key; add a hop count when a load balancer goes in front.
 func (rl *rateLimiter) clientKey(r *http.Request) string {
 	if rl.trustProxy {
-		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
-			if first := strings.TrimSpace(strings.Split(xff, ",")[0]); first != "" {
-				return first
+		if values := r.Header.Values("X-Forwarded-For"); len(values) > 0 {
+			xff := values[len(values)-1]
+			if last := strings.TrimSpace(xff[strings.LastIndex(xff, ",")+1:]); last != "" {
+				return last
 			}
 		}
 		if rip := strings.TrimSpace(r.Header.Get("X-Real-IP")); rip != "" {

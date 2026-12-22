@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- With `TRUST_PROXY_HEADERS` on, the rate limit keys on the address your proxy appends, so a forged `X-Forwarded-For` no longer gets a caller a fresh limit
+
 ## [0.9.1] - 2026-12-22
 
 If you run the Go backend, upgrade: 0.9.0 calls a vulnerable version of golang.org/x/net. No API or configuration changes.
