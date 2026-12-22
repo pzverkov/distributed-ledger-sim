@@ -85,6 +85,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	}
 
 	led := ledger.New(db, logger)
+	led.MaxStoredTransfers = cfg.MaxStoredTransfers
 	pub := messaging.NewOutboxPublisher(db, js, logger)
 	fraud := messaging.NewFraudConsumer(db, js, logger)
 

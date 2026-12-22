@@ -30,3 +30,16 @@ func TestValidateAcceptsStrongProductionAdminKey(t *testing.T) {
 		t.Fatalf("expected strong admin key to pass, got %v", err)
 	}
 }
+
+func TestInvalidStoredTransferLimitRefusesToStart(t *testing.T) {
+	for _, v := range []string{"10k", "-5"} {
+		t.Setenv("MAX_STORED_TRANSFERS", v)
+		if LoadConfigFromEnv().Validate() == nil {
+			t.Fatalf("MAX_STORED_TRANSFERS=%q was accepted", v)
+		}
+	}
+	t.Setenv("MAX_STORED_TRANSFERS", "10000")
+	if err := LoadConfigFromEnv().Validate(); err != nil {
+		t.Fatalf("valid limit refused: %v", err)
+	}
+}

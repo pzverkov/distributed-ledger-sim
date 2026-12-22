@@ -134,6 +134,23 @@ pub async fn create_transfer(
             .into_response());
     }
 
+    // Replays returned above, so a full store still answers them.
+    // ponytail: counts up to the cap on every write, fine for a demo-sized cap;
+    // keep a counter if the cap grows past about 100k.
+    if st.max_stored_transfers > 0 {
+        let full: bool = tx
+            .query_one(
+                "SELECT (SELECT count(*) FROM (SELECT 1 FROM transactions LIMIT $1) t) \
+                 + (SELECT count(*) FROM (SELECT 1 FROM spooled_transfers LIMIT $1) s) >= $1",
+                &[&st.max_stored_transfers],
+            )
+            .await?
+            .get(0);
+        if full {
+            return Err(AppError::Unavailable("transfer limit reached".into()));
+        }
+    }
+
     // blocked? spool or reject
     if let Some(reason) = blocked_reason {
         if spool_enabled {

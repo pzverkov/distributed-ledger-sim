@@ -49,7 +49,8 @@ intentional ([ADR 0002](adr/0002-rust-reference-backend.md)).
 | Capability | Go | Rust |
 | --- | --- | --- |
 | Admin-key guard on operator mutations, audit actor from `X-Actor` | yes | yes |
-| Per-client rate limit on `POST /v1/transfers` (peer-IP keyed) | yes | yes |
+| Per-client rate limit on `POST /v1/transfers` (keyed by peer IP, or the proxy-appended address) | yes | yes |
+| 16 KiB transfer body limit, optional stored transfer cap (`MAX_STORED_TRANSFERS`) | yes | yes |
 | Production weak/unset `ADMIN_KEY` startup guard (`APP_ENV`) | yes | yes |
 | NATS auth via `NATS_CREDS` / authenticated URL | yes | yes |
 | Bounded, recycling DB connection pool | yes | yes |

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Upgrade notes
+- A transfer body over 16 KiB now answers 413; trim `metadata`.
+
+### Added
+- `MAX_STORED_TRANSFERS` caps stored transfers, so a public deployment cannot grow without bound
+
 ### Security
 - With `TRUST_PROXY_HEADERS` on, the rate limit keys on the address your proxy appends, so a forged `X-Forwarded-For` no longer gets a caller a fresh limit
 

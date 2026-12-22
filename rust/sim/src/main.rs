@@ -154,6 +154,16 @@ async fn main() {
         std::process::exit(1);
     }
 
+    let max_stored_transfers = match time_ledger_sim_rust::config::parse_max_stored_transfers(
+        env::var("MAX_STORED_TRANSFERS").ok().as_deref(),
+    ) {
+        Ok(n) => n,
+        Err(e) => {
+            eprintln!("fatal: invalid configuration: {e}");
+            std::process::exit(1);
+        }
+    };
+
     let (registry, metrics_state) = init_metrics();
 
     let mut pg_config = database_url
@@ -305,6 +315,7 @@ async fn main() {
     let st = AppState {
         db: pool,
         admin_key,
+        max_stored_transfers,
         registry,
         metrics: metrics_state,
         reconciliation,
@@ -338,10 +349,14 @@ async fn main() {
         )
         .route(
             "/v1/transfers",
-            post(transfers::create_transfer).layer(middleware::from_fn_with_state(
-                limiter.clone(),
-                ratelimit::rate_limit,
-            )),
+            post(transfers::create_transfer)
+                .layer(axum::extract::DefaultBodyLimit::max(
+                    time_ledger_sim_rust::config::MAX_TRANSFER_BYTES,
+                ))
+                .layer(middleware::from_fn_with_state(
+                    limiter.clone(),
+                    ratelimit::rate_limit,
+                )),
         )
         .route("/v1/balances", get(balances::list_balances))
         .route("/v1/transactions", get(transactions::list_transactions))

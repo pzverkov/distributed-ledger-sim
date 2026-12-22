@@ -85,6 +85,7 @@ local stack; see `infra/.env.example`.
 | `APP_ENV` | (unset) | `production` rejects a weak/unset `ADMIN_KEY` at startup |
 | `RATE_LIMIT_RPS` | `50` | Per-client rate on `POST /v1/transfers`; `0` disables |
 | `TRUST_PROXY_HEADERS` | `false` | Key the rate limit on the last `X-Forwarded-For` entry, then `X-Real-IP` (set only behind one trusted proxy that appends it) |
+| `MAX_STORED_TRANSFERS` | `0` (no limit) | Refuse new transfers with 503 once this many are applied or spooled; keep it at 10000 or less so snapshot export keeps working. Restoring a snapshot frees room |
 | `CORS_ALLOW_ORIGINS` | localhost dev origins | Comma-separated allowed origins |
 
 Operator mutations (zone status/controls, spool replay, incident actions) and
