@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-22
+
+If you run the Go backend, upgrade: 0.9.0 calls a vulnerable version of golang.org/x/net. No API or configuration changes.
+
+### Security
+- Go: golang.org/x/net 0.64.0 (GO-2026-7051) and klauspost/compress 1.20.2 (GHSA-fpmh-frq8-7rj8)
+- CI: CodeQL action 4.39.7 (GHSA-r4rr-x8p7-qv2x)
+
+### Changed
+- Vulnerability checks run daily
+- Dependency updates follow major.minor; security fixes still arrive as soon as they publish
+- Rust and web dependencies updated, including tokio 1.54.2, Vite 8.4.4 and TypeScript 7.1.2
+
 ## [0.9.0] - 2026-12-09
 
 Restoring the wrong file no longer empties the ledger, so upgrade. Operators get a rebuilt console that works on phones, and the public page runs a demo.
