@@ -1,6 +1,6 @@
 # Releasing
 
-Run the Release workflow from `main` with the version already set in the version files and CHANGELOG. `dry_run` builds the files without publishing.
+Run the Release workflow from `main` with the version already set in the version files and CHANGELOG. `dry_run` builds the files without publishing. Publishing needs the latest Security Checks run on that commit to have passed.
 
 ## What a release carries
 
