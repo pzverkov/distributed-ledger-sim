@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-22
+
+Safer to put on the internet: the rate limit holds against a forged header, storage has a cap and a release must pass the security checks. If you run with `TRUST_PROXY_HEADERS` on, upgrade.
+
 ### Upgrade notes
 - A transfer body over 16 KiB now answers 413; trim `metadata`.
 
@@ -15,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 - With `TRUST_PROXY_HEADERS` on, the rate limit keys on the address your proxy appends, so a forged `X-Forwarded-For` no longer gets a caller a fresh limit
+- Releases stop unless the commit passes the security checks
 
 ## [0.9.1] - 2026-12-22
 
