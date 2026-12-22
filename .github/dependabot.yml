@@ -39,8 +39,11 @@ updates:
   - package-ecosystem: "gomod"
     directory: "/go"
     allow:
-      - dependency-name: "*"
+      - dependency-type: "direct"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Keeps security updates for transitive dependencies.
+      - dependency-type: "indirect"
+        update-types: ["version-update:semver-major"]
     groups:
       go-minor:
         update-types: ["minor"]
@@ -55,8 +58,11 @@ updates:
   - package-ecosystem: "cargo"
     directory: "/rust/sim"
     allow:
-      - dependency-name: "*"
+      - dependency-type: "direct"
         update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      # Keeps security updates for transitive dependencies.
+      - dependency-type: "indirect"
+        update-types: ["version-update:semver-major"]
     groups:
       cargo-minor:
         update-types: ["minor"]
