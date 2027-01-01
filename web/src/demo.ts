@@ -74,11 +74,25 @@ export function createDemo({ seed = false } = {}) {
     return { status: "APPLIED", transaction_id: id, request_id, created_at: at };
   }
 
+  function gate(zoneId: string, requestId: string) {
+    const z = zone(zoneId), c = controls.get(zoneId)!;
+    const reason =
+      z.status === "DOWN" ? "zone down"
+      : c.writes_blocked ? "writes blocked"
+      : c.cross_zone_throttle < 100 && (c.cross_zone_throttle <= 0 || hashPercent(requestId) >= c.cross_zone_throttle) ? "throttled"
+      : null;
+    return { reason, spool: c.spool_enabled };
+  }
+
+  function held(zoneId: string) {
+    return zone(zoneId).status === "DOWN" || controls.get(zoneId)!.writes_blocked || controls.get(zoneId)!.cross_zone_throttle === 0;
+  }
+
   function transfer(t: Transfer) {
     if (!(t.amount_units > 0) || !t.request_id || !t.zone_id || !t.from_account || !t.to_account) {
       throw new Error("missing required fields or invalid amount");
     }
-    const z = zone(t.zone_id);
+    zone(t.zone_id);
     const hash = JSON.stringify([t.from_account, t.to_account, t.amount_units, t.zone_id, t.metadata ?? {}]);
     const done = txns.find(x => x.request_id === t.request_id);
     const queued = spool.find(x => x.request_id === t.request_id);
@@ -87,24 +101,26 @@ export function createDemo({ seed = false } = {}) {
     if (done) return { status: "APPLIED", transaction_id: done.id, request_id: t.request_id, created_at: done.created_at };
     if (queued) return { status: "SPOOLED", spool_id: queued.id, request_id: t.request_id };
 
-    const c = controls.get(t.zone_id)!;
-    const blocked =
-      z.status === "DOWN" ? "zone down"
-      : c.writes_blocked ? "writes blocked"
-      : c.cross_zone_throttle < 100 && (c.cross_zone_throttle <= 0 || hashPercent(t.request_id) >= c.cross_zone_throttle) ? "throttled"
-      : null;
+    let zoneId = t.zone_id;
+    let { reason: blocked, spool: queue } = gate(zoneId, t.request_id);
+    // A debit also answers to the sender's own zone. A blocked zone still receives.
+    const home = accounts.get(t.from_account)?.zone_id;
+    if (!blocked && home && home !== zoneId) {
+      zoneId = home;
+      ({ reason: blocked, spool: queue } = gate(home, t.request_id));
+    }
     if (!blocked) return apply(t, hash);
-    if (!c.spool_enabled) throw new Error(z.status === "DOWN" ? "zone down" : `zone blocked: ${blocked}`);
+    if (!queue) throw new Error(blocked === "zone down" ? blocked : `zone blocked: ${blocked}`);
     const id = crypto.randomUUID();
-    spool.push({ ...t, id, hash, status: "PENDING" });
-    record("system", "SPOOL_TRANSFER", "zone", t.zone_id, blocked, { request_id: t.request_id, spool_id: id });
+    spool.push({ ...t, zone_id: zoneId, id, hash, status: "PENDING" });
+    record("system", "SPOOL_TRANSFER", "zone", zoneId, blocked, { request_id: t.request_id, spool_id: id });
     return { status: "SPOOLED", spool_id: id, request_id: t.request_id };
   }
 
   function replay(zoneId: string, limit: number, actor: string, reason: string) {
-    const c = controls.get(zoneId)!;
-    if (zone(zoneId).status === "DOWN" || c.writes_blocked || c.cross_zone_throttle === 0) throw new Error("zone not ready for replay");
-    const due = spool.filter(s => s.zone_id === zoneId && s.status === "PENDING").slice(0, Math.min(Math.max(limit || 1, 1), 500));
+    if (held(zoneId)) throw new Error("zone not ready for replay");
+    // A transfer waits while its sender's zone is held.
+    const due = spool.filter(s => s.zone_id === zoneId && s.status === "PENDING" && !held(accounts.get(s.from_account)?.zone_id ?? zoneId)).slice(0, Math.min(Math.max(limit || 1, 1), 500));
     for (const s of due) {
       apply(s, s.hash);
       s.status = "APPLIED";

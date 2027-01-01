@@ -114,6 +114,29 @@ func (l *Ledger) CreateTransfer(ctx context.Context, in CreateTransferInput) (*T
 	return txn, spoolID, err
 }
 
+// zoneGateTx reports why a zone holds a write ("" if it lets it through) and whether it spools.
+func (l *Ledger) zoneGateTx(ctx context.Context, tx pgx.Tx, zoneID, requestID string) (string, bool, error) {
+	status, err := l.getZoneStatusTx(ctx, tx, zoneID)
+	if err != nil {
+		return "", false, err
+	}
+	c, err := l.getZoneControlsTx(ctx, tx, zoneID)
+	if err != nil {
+		return "", false, err
+	}
+	// The throttle is deterministic, so a request is held or passed the same way every time.
+	thr := c.CrossZoneThrottle
+	switch {
+	case status == "DOWN":
+		return "zone down", c.SpoolEnabled, nil
+	case c.WritesBlocked:
+		return "writes blocked", c.SpoolEnabled, nil
+	case thr < 100 && (thr <= 0 || l.hashPercent(requestID) >= thr):
+		return "throttled", c.SpoolEnabled, nil
+	}
+	return "", c.SpoolEnabled, nil
+}
+
 func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*Transaction, *string, error) {
 	// serialize metadata
 	metaBytes, err := json.Marshal(in.Metadata)
@@ -127,35 +150,11 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// zone gate + controls
-	status, err := l.getZoneStatusTx(ctx, tx, in.ZoneID)
+	blockedReason, spool, err := l.zoneGateTx(ctx, tx, in.ZoneID, in.RequestID)
 	if err != nil {
 		return nil, nil, err
 	}
-
-	controls, err := l.getZoneControlsTx(ctx, tx, in.ZoneID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	blockedReason := ""
-	if status == "DOWN" {
-		blockedReason = "zone down"
-	} else if controls.WritesBlocked {
-		blockedReason = "writes blocked"
-	} else {
-		// deterministic throttle (good for demos + reproducibility)
-		thr := controls.CrossZoneThrottle
-		if thr < 100 {
-			if thr <= 0 {
-				blockedReason = "throttled"
-			} else {
-				if l.hashPercent(in.RequestID) >= thr {
-					blockedReason = "throttled"
-				}
-			}
-		}
-	}
+	gateZone := in.ZoneID
 
 	// idempotency check (applies to both applied and spooled cases)
 	var existingID string
@@ -202,6 +201,21 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 		return nil, nil, ErrRetired
 	}
 
+	// A debit also answers to the sender's own zone. A blocked zone still receives.
+	// This read stays after the replay lookups: a restore locks tables in that order.
+	if blockedReason == "" {
+		var home string
+		err = tx.QueryRow(ctx, `SELECT zone_id FROM accounts WHERE id=$1 AND zone_id<>$2`, in.FromAccount, in.ZoneID).Scan(&home)
+		if err == nil {
+			gateZone = home
+			if blockedReason, spool, err = l.zoneGateTx(ctx, tx, home, in.RequestID); err != nil {
+				return nil, nil, err
+			}
+		} else if !errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil, err
+		}
+	}
+
 	// Replays returned above, so a full store still answers them.
 	// ponytail: counts up to the cap on every write, fine for a demo-sized cap;
 	// keep a counter if the cap grows past about 100k.
@@ -219,8 +233,11 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 
 	// blocked? -> spool if enabled
 	if blockedReason != "" {
-		if controls.SpoolEnabled {
-			spoolID, err := l.spoolTransferTx(ctx, tx, in, metaBytes, blockedReason)
+		if spool {
+			// Queued under the zone that holds it, so that zone's replay picks it up.
+			held := in
+			held.ZoneID = gateZone
+			spoolID, err := l.spoolTransferTx(ctx, tx, held, metaBytes, blockedReason)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -230,7 +247,7 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 			return nil, &spoolID, nil
 		}
 		// no spooling
-		if status == "DOWN" {
+		if blockedReason == "zone down" {
 			return nil, nil, ErrZoneDown
 		}
 		return nil, nil, ErrZoneBlocked

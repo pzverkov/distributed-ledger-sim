@@ -152,8 +152,10 @@ func (l *Ledger) ReplaySpool(ctx context.Context, zoneID string, limit int, acto
 
 	rows, err := l.db.Query(ctx, `
     SELECT id::text, request_id, payload_hash, from_account, to_account, amount_units, zone_id, metadata
-    FROM spooled_transfers
+    FROM spooled_transfers s
     WHERE zone_id=$1 AND status='PENDING'
+      -- a transfer waits while its sender's zone is held
+      AND NOT EXISTS (SELECT 1 FROM accounts a JOIN zones z ON z.id=a.zone_id LEFT JOIN zone_controls c ON c.zone_id=z.id WHERE a.id=s.from_account AND (z.status='DOWN' OR c.writes_blocked OR c.cross_zone_throttle=0))
     ORDER BY created_at ASC
     LIMIT $2
   `, zoneID, limit)
