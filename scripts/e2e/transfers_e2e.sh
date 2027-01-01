@@ -170,6 +170,16 @@ wait_for "the event is counted once the database recovers" \
   "SELECT coalesce(sum(event_count),0) FROM zone_event_stats WHERE zone_id='zone-sa'" "$((BEFORE + 1))"
 docker compose -f "$COMPOSE_FILE" start sim-go >/dev/null 2>&1
 
+# A broker that is down when sim-rust starts must not switch messaging off for good.
+docker compose -f "$COMPOSE_FILE" stop sim-go nats >/dev/null 2>&1
+docker compose -f "$COMPOSE_FILE" restart sim-rust >/dev/null 2>&1
+sleep 25
+docker compose -f "$COMPOSE_FILE" start nats >/dev/null 2>&1
+LATE_TXN="$(curl -fsS -X POST "$BASE_URL/v1/transfers" -H 'Content-Type: application/json' -d "{\"request_id\":\"$REQ_ID-late\",\"from_account\":\"a\",\"to_account\":\"b\",\"amount_units\":5000,\"zone_id\":\"$ZONE\",\"metadata\":{}}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["transaction_id"])')"
+wait_for "sim-rust picks up a broker that started late" \
+  "SELECT count(*) FROM incidents WHERE related_txn_id='$LATE_TXN'::uuid" 1
+docker compose -f "$COMPOSE_FILE" start sim-go >/dev/null 2>&1
+
 # The Go fraud consumer raises one incident per event, however often the event arrives.
 # Both backends share the consumer, so sim-rust is off while sim-go is checked.
 compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
