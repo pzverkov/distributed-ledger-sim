@@ -182,6 +182,10 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 		if existingSpoolHash != in.PayloadHash {
 			return nil, nil, ErrIdempotencyConflict
 		}
+		// Applied, with no transaction on record: a restore came in between.
+		if existingSpoolStatus == "APPLIED" {
+			return nil, nil, ErrRetired
+		}
 		if existingSpoolStatus == "FAILED" {
 			return nil, nil, ErrSpoolFailed
 		}
@@ -1108,6 +1112,11 @@ func (l *Ledger) applySpooled(ctx context.Context, spoolID string, in CreateTran
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	// Take transactions before the spool row, the order a restore locks them in.
+	if _, err := tx.Exec(ctx, `LOCK TABLE transactions IN ROW EXCLUSIVE MODE`); err != nil {
+		return false, err
+	}
 
 	var claimed int
 	err = tx.QueryRow(ctx, `SELECT 1 FROM spooled_transfers WHERE id=$1::uuid AND status='PENDING' FOR UPDATE SKIP LOCKED`, spoolID).Scan(&claimed)

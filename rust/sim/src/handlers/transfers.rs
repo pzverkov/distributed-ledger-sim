@@ -113,6 +113,12 @@ async fn submit(
                 "idempotency conflict: same request_id, different payload".into(),
             ));
         }
+        // Applied, with no transaction on record: a restore came in between.
+        if r.get::<_, String>(2) == "APPLIED" {
+            return Err(AppError::Conflict(
+                "request_id was used before a restore and was not applied again; check the balance before sending it with a new request_id".into(),
+            ));
+        }
         if r.get::<_, String>(2) == "FAILED" {
             return Err(AppError::Conflict(
                 "spooled transfer failed; send it again with a new request_id".into(),
@@ -362,6 +368,10 @@ pub async fn apply_spooled(
     } = inp;
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
+
+    // Take transactions before the spool row, the order a restore locks them in.
+    tx.execute("LOCK TABLE transactions IN ROW EXCLUSIVE MODE", &[])
+        .await?;
 
     let claimed = tx
         .query_opt(
