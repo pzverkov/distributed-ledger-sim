@@ -5,6 +5,8 @@
 #   - a transfer that can never apply is marked FAILED, so it does not hold up the queue
 #   - a transfer over the per-transfer maximum is refused
 #   - a balance past 2^53 comes back from a snapshot unchanged
+#   - identical concurrent requests all get the same answer
+#   - a retry of a spooled transfer that failed is told so
 set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-ci/docker-compose.test.yml}"
@@ -77,7 +79,17 @@ for pair in sim-go:8080 sim-rust:8081; do
   sql "INSERT INTO accounts(id, zone_id) VALUES('$id-f', '$ZONE'); INSERT INTO balances(account_id, balance_units) VALUES('$id-f', 9223372036854775807)" >/dev/null
   replay "$port" >/dev/null
   expect "$svc fails a transfer that cannot apply" "$(spooled "$id-o")" "FAILED=1"
+  expect "$svc tells a retry that it failed" "$(status "$port" "$id-o" "$id-e" "$id-f" 1)" 409
   sql "UPDATE balances SET balance_units = 0 WHERE account_id='$id-f'" >/dev/null
+
+  codes="$(mktemp)"
+  for round in 1 2 3 4 5; do
+    for _ in $(seq 1 20); do echo "$(status "$port" "$id-same$round" "$id-i" "$id-j" 1)" >>"$codes" & done
+    wait
+  done
+  expect "$svc answers identical concurrent requests alike" "$(grep -o '[0-9]\{3\}' "$codes" | sort -u | tr '\n' ' ')" "200 "
+  expect "$svc applies each of those once" "$(balance "$id-j")" 5
+  rm -f "$codes"
 
   expect "$svc accepts the largest transfer" "$(status "$port" "$id-max" "$id-g" "$id-h" 1000000000000)" 200
   expect "$svc refuses a larger one" "$(status "$port" "$id-over" "$id-g" "$id-h" 1000000000001)" 400
