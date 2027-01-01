@@ -2,7 +2,7 @@ use axum::{Json, extract::State, http::StatusCode, response::IntoResponse};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use crate::config::THROTTLE_MAX_PCT;
+use crate::config::{MAX_AMOUNT_UNITS, THROTTLE_MAX_PCT};
 use crate::error::AppError;
 use crate::state::AppState;
 use crate::util::{fmt_rfc3339, hash_percent, payload_hash};
@@ -52,6 +52,9 @@ pub async fn create_transfer(
         return Err(AppError::BadRequest(
             "missing required fields or invalid amount".into(),
         ));
+    }
+    if req.amount_units > MAX_AMOUNT_UNITS {
+        return Err(AppError::BadRequest("amount_units over the maximum".into()));
     }
     let hash = payload_hash(&req)?;
     let mut client = st.db.get().await?;

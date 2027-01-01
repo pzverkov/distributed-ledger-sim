@@ -480,7 +480,7 @@ components:
         request_id: { type: string }
         from_account: { type: string }
         to_account: { type: string }
-        amount_units: { type: integer, format: int64, minimum: 1 }
+        amount_units: { type: integer, format: int64, minimum: 1, maximum: 1000000000000 }
         zone_id: { type: string }
         metadata: { type: object }
       required: [request_id, from_account, to_account, amount_units, zone_id]
