@@ -27,6 +27,8 @@ type Consumer = Arc<dyn EventConsumer>;
 
 /// Build a publisher and the per-group consumers for the selected broker.
 /// Returns None when messaging is disabled or setup fails (the API still runs).
+const BROKER_RETRY: std::time::Duration = std::time::Duration::from_secs(2);
+
 async fn build_messaging(
     broker: &str,
     dlq: std::sync::Arc<dyn time_ledger_sim_rust::messaging::store::DeadLetterStore>,
@@ -64,9 +66,10 @@ async fn build_messaging(
                 }
             };
             let js = async_nats::jetstream::new(nc);
-            if let Err(e) = nats::ensure_streams(&js).await {
-                warn!(error = %e, "NATS stream setup failed, messaging disabled");
-                return None;
+            // The client connects in the background, so this fails until the broker is up.
+            while let Err(e) = nats::ensure_streams(&js).await {
+                warn!(error = %e, "NATS stream setup failed, retrying");
+                tokio::time::sleep(BROKER_RETRY).await;
             }
             info!("NATS connected, starting outbox publisher and consumers");
             let publisher: Publisher = Arc::new(nats::NatsPublisher::new(js.clone()));
@@ -94,14 +97,16 @@ async fn build_messaging(
                     return None;
                 }
             };
-            match redpanda::build(&brokers, dlq).await {
-                Ok((publisher, fraud_c, analytics_c)) => {
-                    info!("Redpanda connected, starting outbox publisher and consumers");
-                    Some((publisher, fraud_c, analytics_c))
-                }
-                Err(e) => {
-                    warn!(error = %e, "Redpanda setup failed, messaging disabled");
-                    None
+            loop {
+                match redpanda::build(&brokers, dlq.clone()).await {
+                    Ok(built) => {
+                        info!("Redpanda connected, starting outbox publisher and consumers");
+                        break Some(built);
+                    }
+                    Err(e) => {
+                        warn!(error = %e, "Redpanda setup failed, retrying");
+                        tokio::time::sleep(BROKER_RETRY).await;
+                    }
                 }
             }
         }
