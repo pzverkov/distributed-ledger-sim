@@ -89,9 +89,10 @@ export function createDemo({ seed = false } = {}) {
   }
 
   function transfer(t: Transfer) {
-    if (!(t.amount_units > 0) || !t.request_id || !t.zone_id || !t.from_account || !t.to_account) {
+    if (!(Number.isInteger(t.amount_units) && t.amount_units > 0) || !t.request_id || !t.zone_id || !t.from_account || !t.to_account) {
       throw new Error("missing required fields or invalid amount");
     }
+    if (t.amount_units > 1e12) throw new Error("amount_units over the maximum");
     zone(t.zone_id);
     const hash = JSON.stringify([t.from_account, t.to_account, t.amount_units, t.zone_id, t.metadata ?? {}]);
     const done = txns.find(x => x.request_id === t.request_id);

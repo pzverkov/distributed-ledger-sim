@@ -23,7 +23,7 @@ export function TransferForm({ from, to, amount, busy, onFromChange, onToChange,
           <input className="input" type="number" value={amount} onChange={(e) => onAmountChange(Number(e.target.value))} placeholder="amount (seconds)" />
           <button
             className="btn primary"
-            disabled={busy || !from || !to || amount <= 0}
+            disabled={busy || !from || !to || !Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12}
             onClick={onSend}
           >
             Send
