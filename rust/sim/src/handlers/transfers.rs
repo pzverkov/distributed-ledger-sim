@@ -153,6 +153,18 @@ async fn submit(
             .into_response());
     }
 
+    let retired = tx
+        .query_opt(
+            "SELECT 1 FROM retired_requests WHERE request_id=$1",
+            &[&req.request_id],
+        )
+        .await?;
+    if retired.is_some() {
+        return Err(AppError::Conflict(
+            "request_id was used before a restore and was not applied again; check the balance before sending it with a new request_id".into(),
+        ));
+    }
+
     // Replays returned above, so a full store still answers them.
     // ponytail: counts up to the cap on every write, fine for a demo-sized cap;
     // keep a counter if the cap grows past about 100k.

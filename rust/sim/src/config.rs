@@ -92,6 +92,8 @@ pub const MAX_RESTORE_BYTES: usize = 32 << 20;
 
 /// Accounts one snapshot can hold. Past this the export fails rather than drop balances.
 pub const MAX_SNAPSHOT_ACCOUNTS: usize = 20_000;
+/// Most pending transfers one snapshot carries.
+pub const MAX_SNAPSHOT_ROWS: i64 = 5000;
 
 #[cfg(test)]
 mod tests {

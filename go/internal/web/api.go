@@ -172,7 +172,7 @@ func (a *API) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "idempotency conflict", http.StatusConflict)
 			return
 		}
-		if ledger.IsSpoolFailed(err) {
+		if ledger.IsSpoolFailed(err) || ledger.IsRetired(err) {
 			http.Error(w, err.Error(), http.StatusConflict)
 			return
 		}
@@ -425,7 +425,7 @@ func (a *API) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	snap, err := a.led.Snapshot(r.Context())
 	if err != nil {
 		status := 500
-		if errors.Is(err, ledger.ErrSnapshotTooLarge) {
+		if errors.Is(err, ledger.ErrSnapshotTooLarge) || errors.Is(err, ledger.ErrTooManyPending) {
 			status = 409
 		}
 		fail(w, err, status)
@@ -442,7 +442,7 @@ func (a *API) handleRestore(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad json", 400)
 		return
 	}
-	if err := a.led.Restore(r.Context(), snap); err != nil {
+	if err := a.led.Restore(r.Context(), snap, actorFromRequest(r)); err != nil {
 		status := 500
 		if errors.Is(err, ledger.ErrNotSnapshot) {
 			status = 400

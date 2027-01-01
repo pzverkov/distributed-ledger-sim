@@ -56,6 +56,7 @@ var (
 	ErrZoneBlocked         = errors.New("zone blocked")
 	ErrStoreFull           = errors.New("transfer limit reached")
 	ErrSpoolFailed         = errors.New("spooled transfer failed; send it again with a new request_id")
+	ErrRetired             = errors.New("request_id was used before a restore and was not applied again; check the balance before sending it with a new request_id")
 )
 
 func IsIdempotencyConflict(err error) bool { return errors.Is(err, ErrIdempotencyConflict) }
@@ -63,9 +64,16 @@ func IsZoneDown(err error) bool            { return errors.Is(err, ErrZoneDown) 
 func IsZoneBlocked(err error) bool         { return errors.Is(err, ErrZoneBlocked) }
 func IsStoreFull(err error) bool           { return errors.Is(err, ErrStoreFull) }
 func IsSpoolFailed(err error) bool         { return errors.Is(err, ErrSpoolFailed) }
+func IsRetired(err error) bool             { return errors.Is(err, ErrRetired) }
 
 func (l *Ledger) ListZones(ctx context.Context) ([]Zone, error) {
-	rows, err := l.db.Query(ctx, `SELECT id,name,status,updated_at FROM zones ORDER BY id`)
+	return listZones(ctx, l.db)
+}
+
+func listZones(ctx context.Context, q interface {
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+}) ([]Zone, error) {
+	rows, err := q.Query(ctx, `SELECT id,name,status,updated_at FROM zones ORDER BY id`)
 	if err != nil {
 		return nil, err
 	}
@@ -184,6 +192,14 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 	}
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil, err
+	}
+
+	var retired bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM retired_requests WHERE request_id=$1)`, in.RequestID).Scan(&retired); err != nil {
+		return nil, nil, err
+	}
+	if retired {
+		return nil, nil, ErrRetired
 	}
 
 	// Replays returned above, so a full store still answers them.
@@ -360,14 +376,21 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
 		"note":       "Restore replaces transaction history with an opening entry; balances/incidents/controls/spool/audit are restored.",
 	}
 
-	zones, err := l.ListZones(ctx)
+	// One instant for every table, so the balances and the spool agree.
+	tx, err := l.db.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	zones, err := listZones(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
 	snap["zones"] = zones
 
 	// zone controls
-	rows, err := l.db.Query(ctx, `SELECT zone_id, writes_blocked, cross_zone_throttle, spool_enabled, updated_at FROM zone_controls ORDER BY zone_id`)
+	rows, err := tx.Query(ctx, `SELECT zone_id, writes_blocked, cross_zone_throttle, spool_enabled, updated_at FROM zone_controls ORDER BY zone_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -390,10 +413,13 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
 			"updated_at":          ua.UTC().Format(time.RFC3339Nano),
 		})
 	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
 	snap["zone_controls"] = ctrls
 
 	// accounts + balances (joined)
-	abRows, err := l.db.Query(ctx, `
+	abRows, err := tx.Query(ctx, `
     SELECT a.id, a.zone_id, COALESCE(b.balance_units,0) as balance_units
     FROM accounts a
     LEFT JOIN balances b ON b.account_id=a.id
@@ -416,10 +442,13 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
 	if len(accts) > maxSnapshotAccounts {
 		return nil, ErrSnapshotTooLarge
 	}
+	if err := abRows.Err(); err != nil {
+		return nil, err
+	}
 	snap["accounts"] = accts
 
 	// incidents
-	incRows, err := l.db.Query(ctx, `
+	incRows, err := tx.Query(ctx, `
     SELECT id::text, zone_id, related_txn_id::text, severity, status, title, details, detected_at
     FROM incidents
     ORDER BY detected_at DESC
@@ -452,15 +481,25 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
 		}
 		incs = append(incs, m)
 	}
+	if err := incRows.Err(); err != nil {
+		return nil, err
+	}
 	snap["incidents"] = incs
 
-	// spool (cap)
-	spRows, err := l.db.Query(ctx, `
+	// spool: pending first, and never drop one
+	var pending int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM spooled_transfers WHERE status='PENDING'`).Scan(&pending); err != nil {
+		return nil, err
+	}
+	if pending > maxSnapshotRows {
+		return nil, ErrTooManyPending
+	}
+	spRows, err := tx.Query(ctx, `
     SELECT id::text, request_id, payload_hash, from_account, to_account, amount_units, zone_id, metadata, status, fail_reason, created_at, updated_at, applied_at
     FROM spooled_transfers
-    ORDER BY created_at DESC
-    LIMIT 5000
-  `)
+    ORDER BY status <> 'PENDING', created_at DESC
+    LIMIT $1
+  `, maxSnapshotRows)
 	if err != nil {
 		return nil, err
 	}
@@ -498,10 +537,13 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
 		}
 		spools = append(spools, item)
 	}
+	if err := spRows.Err(); err != nil {
+		return nil, err
+	}
 	snap["spooled_transfers"] = spools
 
 	// audit tail
-	aRows, err := l.db.Query(ctx, `
+	aRows, err := tx.Query(ctx, `
     SELECT id::text, actor, action, target_type, target_id, reason, details, created_at
     FROM audit_log
     ORDER BY created_at DESC
@@ -533,10 +575,20 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
 			"created_at":  ca.UTC().Format(time.RFC3339Nano),
 		})
 	}
+	if err := aRows.Err(); err != nil {
+		return nil, err
+	}
 	snap["audit_log"] = audits
 
 	return snap, nil
 }
+
+// retireRequests remembers every request the truncate is about to forget.
+const retireRequests = `
+    INSERT INTO retired_requests(request_id)
+    SELECT request_id FROM transactions WHERE payload_hash <> 'restore'
+    UNION ALL SELECT request_id FROM spooled_transfers
+    ON CONFLICT DO NOTHING`
 
 const openingEntry = `
 WITH t AS (
@@ -553,9 +605,13 @@ FROM t, balances b WHERE b.balance_units <> 0`
 // maxSnapshotAccounts bounds one snapshot. Past it the export fails rather than drop balances.
 const maxSnapshotAccounts = 20000
 
+// maxSnapshotRows is the most pending transfers one snapshot carries.
+const maxSnapshotRows = 5000
+
 var (
 	ErrSnapshotTooLarge = UserError("more than 20000 accounts; use a database backup")
 	ErrNotSnapshot      = UserError("not a v2 snapshot")
+	ErrTooManyPending   = UserError("more than 5000 pending transfers; replay them or use a database backup")
 )
 
 // checkSnapshot refuses anything that is not a snapshot: Restore truncates the ledger.
@@ -580,7 +636,7 @@ func intOf(v any) int64 {
 	return 0
 }
 
-func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
+func (l *Ledger) Restore(ctx context.Context, snap map[string]any, actor string) error {
 	if err := checkSnapshot(snap); err != nil {
 		return err
 	}
@@ -590,6 +646,10 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	if _, err := tx.Exec(ctx, retireRequests); err != nil {
+		return err
+	}
+
 	// Hard reset mutable state for a consistent restore.
 	_, _ = tx.Exec(ctx, `TRUNCATE TABLE postings RESTART IDENTITY CASCADE`)
 	_, _ = tx.Exec(ctx, `TRUNCATE TABLE transactions RESTART IDENTITY CASCADE`)
@@ -598,7 +658,6 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 	_, _ = tx.Exec(ctx, `TRUNCATE TABLE incidents RESTART IDENTITY CASCADE`)
 	_, _ = tx.Exec(ctx, `TRUNCATE TABLE outbox_events RESTART IDENTITY CASCADE`)
 	_, _ = tx.Exec(ctx, `TRUNCATE TABLE inbox_events RESTART IDENTITY CASCADE`)
-	_, _ = tx.Exec(ctx, `TRUNCATE TABLE audit_log RESTART IDENTITY CASCADE`)
 	_, _ = tx.Exec(ctx, `TRUNCATE TABLE spooled_transfers RESTART IDENTITY CASCADE`)
 	_, _ = tx.Exec(ctx, `TRUNCATE TABLE zone_controls RESTART IDENTITY CASCADE`)
 
@@ -731,8 +790,12 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 		}
 	}
 
-	// audit tail
-	if al, ok := snap["audit_log"].([]any); ok {
+	// The audit log outlives a restore. The snapshot's tail only fills an empty one.
+	var noAudit bool
+	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM audit_log)`).Scan(&noAudit); err != nil {
+		return err
+	}
+	if al, ok := snap["audit_log"].([]any); ok && noAudit {
 		for _, it := range al {
 			m, _ := it.(map[string]any)
 			actor, _ := m["actor"].(string)
@@ -757,6 +820,11 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 					actor, action, tt, tid, string(db))
 			}
 		}
+	}
+
+	taken, _ := snap["created_at"].(string)
+	if _, err := tx.Exec(ctx, `INSERT INTO audit_log(actor,action,target_type,target_id,details) VALUES($1,'RESTORE','ledger','snapshot',jsonb_build_object('snapshot_created_at',$2::text))`, actor, taken); err != nil {
+		return err
 	}
 
 	return tx.Commit(ctx)

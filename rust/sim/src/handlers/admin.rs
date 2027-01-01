@@ -6,8 +6,9 @@ use axum::{
 };
 use serde_json::json;
 use std::env;
+use tokio_postgres::IsolationLevel;
 
-use crate::config::{MAX_SNAPSHOT_ACCOUNTS, THROTTLE_MAX_PCT};
+use crate::config::{MAX_SNAPSHOT_ACCOUNTS, MAX_SNAPSHOT_ROWS, THROTTLE_MAX_PCT};
 use crate::error::AppError;
 use crate::state::AppState;
 use crate::util::fmt_rfc3339;
@@ -113,7 +114,14 @@ pub async fn snapshot(
     headers: HeaderMap,
 ) -> Result<Json<serde_json::Value>, AppError> {
     admin_guard(&st, &headers)?;
-    let client = st.db.get().await?;
+    let mut client = st.db.get().await?;
+    // One instant for every table, so the balances and the spool agree.
+    let client = client
+        .build_transaction()
+        .isolation_level(IsolationLevel::RepeatableRead)
+        .read_only(true)
+        .start()
+        .await?;
 
     let mut snap = json!({
         "version": "v2",
@@ -163,8 +171,20 @@ pub async fn snapshot(
     }).collect();
     snap["incidents"] = json!(incs);
 
-    // spooled transfers
-    let rows = client.query("SELECT id::text, request_id, payload_hash, from_account, to_account, amount_units, zone_id, metadata, status, fail_reason, created_at, updated_at, applied_at FROM spooled_transfers ORDER BY created_at DESC LIMIT 5000", &[]).await?;
+    // spooled transfers: pending first, and never drop one
+    let pending: i64 = client
+        .query_one(
+            "SELECT count(*) FROM spooled_transfers WHERE status='PENDING'",
+            &[],
+        )
+        .await?
+        .get(0);
+    if pending > MAX_SNAPSHOT_ROWS {
+        return Err(AppError::Conflict(format!(
+            "more than {MAX_SNAPSHOT_ROWS} pending transfers; replay them or use a database backup"
+        )));
+    }
+    let rows = client.query("SELECT id::text, request_id, payload_hash, from_account, to_account, amount_units, zone_id, metadata, status, fail_reason, created_at, updated_at, applied_at FROM spooled_transfers ORDER BY status <> 'PENDING', created_at DESC LIMIT $1", &[&MAX_SNAPSHOT_ROWS]).await?;
     let spools: Vec<serde_json::Value> = rows.iter().map(|r| {
         let ca: time::OffsetDateTime = r.get("created_at");
         let ua: time::OffsetDateTime = r.get("updated_at");
@@ -192,6 +212,13 @@ pub async fn snapshot(
 
     Ok(Json(snap))
 }
+
+/// Remembers every request the truncate is about to forget.
+const RETIRE_REQUESTS: &str = "
+    INSERT INTO retired_requests(request_id)
+    SELECT request_id FROM transactions WHERE payload_hash <> 'restore'
+    UNION ALL SELECT request_id FROM spooled_transfers
+    ON CONFLICT DO NOTHING";
 
 const OPENING_ENTRY: &str = "
 WITH t AS (
@@ -227,6 +254,7 @@ pub async fn restore(
     check_snapshot(&snap)?;
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
+    tx.execute(RETIRE_REQUESTS, &[]).await?;
 
     // truncate mutable tables
     for table in &[
@@ -237,7 +265,6 @@ pub async fn restore(
         "incidents",
         "outbox_events",
         "inbox_events",
-        "audit_log",
         "spooled_transfers",
         "zone_controls",
     ] {
@@ -362,8 +389,12 @@ pub async fn restore(
         }
     }
 
-    // audit tail
-    if let Some(al) = snap.get("audit_log").and_then(|v| v.as_array()) {
+    // The audit log outlives a restore. The snapshot's tail only fills an empty one.
+    let no_audit: bool = tx
+        .query_one("SELECT NOT EXISTS (SELECT 1 FROM audit_log)", &[])
+        .await?
+        .get(0);
+    if no_audit && let Some(al) = snap.get("audit_log").and_then(|v| v.as_array()) {
         for a in al {
             let actor = a.get("actor").and_then(|v| v.as_str()).unwrap_or("");
             let action = a.get("action").and_then(|v| v.as_str()).unwrap_or("");
@@ -380,6 +411,14 @@ pub async fn restore(
             ).await?;
         }
     }
+
+    let actor = actor_from_headers(&headers);
+    let taken = snap.get("created_at").and_then(|v| v.as_str());
+    tx.execute(
+        "INSERT INTO audit_log(actor,action,target_type,target_id,details) VALUES($1,'RESTORE','ledger','snapshot',jsonb_build_object('snapshot_created_at',$2::text))",
+        &[&actor, &taken],
+    )
+    .await?;
 
     tx.commit().await?;
     Ok(Json(json!({"status": "ok"})))
