@@ -45,6 +45,28 @@ test("a down zone rejects, spools when asked and replays after recovery", () => 
   assert.equal(demo("GET", "/v1/zones/zone-eu/spool").pending, 0);
 });
 
+test("an amount the backends refuse is refused here", () => {
+  assert.throws(() => send(createDemo(), { amount_units: 1.5 }), /invalid amount/);
+  assert.throws(() => send(createDemo(), { amount_units: 1e12 + 1 }), /over the maximum/);
+  assert.equal(send(createDemo(), { amount_units: 1e12 }).status, "APPLIED");
+});
+
+test("a blocked zone holds its accounts through any zone, and still receives", () => {
+  const demo = createDemo();
+  send(demo); // opens x in zone-eu
+  demo("POST", "/v1/zones/zone-eu/controls", { writes_blocked: true });
+  const viaNa = { request_id: "r2", zone_id: "zone-na" };
+  assert.throws(() => send(demo, viaNa), /writes blocked/);
+  assert.equal(send(demo, { ...viaNa, request_id: "r3", from_account: "z", to_account: "x" }).status, "APPLIED");
+
+  demo("POST", "/v1/zones/zone-eu/controls", { spool_enabled: true });
+  assert.equal(send(demo, viaNa).status, "SPOOLED");
+  const replay = () => demo("POST", "/v1/zones/zone-na/spool/replay", { limit: 50 }).applied;
+  assert.equal(replay(), 0);
+  demo("POST", "/v1/zones/zone-eu/controls", { writes_blocked: false });
+  assert.equal(replay(), 1);
+});
+
 test("a partial controls update keeps the rest, and zero throttle blocks", () => {
   const demo = createDemo();
   demo("POST", "/v1/zones/zone-eu/controls", { writes_blocked: true });

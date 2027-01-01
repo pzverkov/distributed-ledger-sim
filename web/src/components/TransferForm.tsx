@@ -1,3 +1,5 @@
+import { sendableAmount } from "../lib/time";
+
 type Props = {
   from: string;
   to: string;
@@ -23,7 +25,7 @@ export function TransferForm({ from, to, amount, busy, onFromChange, onToChange,
           <input className="input" type="number" value={amount} onChange={(e) => onAmountChange(Number(e.target.value))} placeholder="amount (seconds)" />
           <button
             className="btn primary"
-            disabled={busy || !from || !to || !Number.isSafeInteger(amount) || amount <= 0 || amount > 1e12}
+            disabled={busy || !from || !to || !sendableAmount(amount)}
             onClick={onSend}
           >
             Send
