@@ -71,31 +71,9 @@ async fn submit(
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
 
-    // zone gate + controls
-    let status: String = tx
-        .query_one("SELECT status FROM zones WHERE id=$1", &[&req.zone_id])
-        .await
-        .map_err(|_| AppError::Internal("zone not found".into()))?
-        .get(0);
-
-    let ctrl_row = tx
-        .query_opt("SELECT writes_blocked, cross_zone_throttle, spool_enabled FROM zone_controls WHERE zone_id=$1", &[&req.zone_id])
-        .await?;
-    let (wb, throttle, spool_enabled) = ctrl_row
-        .map(|r| (r.get::<_, bool>(0), r.get::<_, i32>(1), r.get::<_, bool>(2)))
-        .unwrap_or((false, THROTTLE_MAX_PCT, false));
-
-    let blocked_reason = if status == "DOWN" {
-        Some("zone down")
-    } else if wb {
-        Some("writes blocked")
-    } else if throttle < THROTTLE_MAX_PCT
-        && (throttle <= 0 || hash_percent(&req.request_id) >= throttle as u32)
-    {
-        Some("throttled")
-    } else {
-        None
-    };
+    let (mut blocked_reason, mut spool_enabled) =
+        zone_gate(&tx, &req.zone_id, &req.request_id).await?;
+    let mut gate_zone = req.zone_id.clone();
 
     // idempotency check (transactions table)
     let existing = tx
@@ -165,6 +143,21 @@ async fn submit(
         ));
     }
 
+    // A debit also answers to the sender's own zone. A blocked zone still receives.
+    // This read stays after the replay lookups: a restore locks tables in that order.
+    if blocked_reason.is_none() {
+        let home = tx
+            .query_opt(
+                "SELECT zone_id FROM accounts WHERE id=$1 AND zone_id<>$2",
+                &[&req.from_account, &req.zone_id],
+            )
+            .await?;
+        if let Some(row) = home {
+            gate_zone = row.get(0);
+            (blocked_reason, spool_enabled) = zone_gate(&tx, &gate_zone, &req.request_id).await?;
+        }
+    }
+
     // Replays returned above, so a full store still answers them.
     // ponytail: counts up to the cap on every write, fine for a demo-sized cap;
     // keep a counter if the cap grows past about 100k.
@@ -188,14 +181,14 @@ async fn submit(
             let spool_row = tx
                 .query_one(
                     "INSERT INTO spooled_transfers(request_id,payload_hash,from_account,to_account,amount_units,zone_id,metadata,fail_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text",
-                    &[&req.request_id, &hash, &req.from_account, &req.to_account, &req.amount_units, &req.zone_id, &req.metadata, &reason],
+                    &[&req.request_id, &hash, &req.from_account, &req.to_account, &req.amount_units, &gate_zone, &req.metadata, &reason],
                 )
                 .await?;
             let spool_id: String = spool_row.get(0);
 
             tx.execute(
                 "INSERT INTO audit_log(actor,action,target_type,target_id,reason,details) VALUES('system','SPOOL_TRANSFER','zone',$1,$2, jsonb_build_object('request_id',$3::text,'spool_id',$4::text))",
-                &[&req.zone_id, &reason, &req.request_id, &spool_id],
+                &[&gate_zone, &reason, &req.request_id, &spool_id],
             ).await?;
 
             tx.commit().await?;
@@ -210,7 +203,7 @@ async fn submit(
                 .into_response());
         }
 
-        return if status == "DOWN" {
+        return if reason == "zone down" {
             Err(AppError::Unavailable("zone down".into()))
         } else {
             Err(AppError::Unavailable(format!("zone blocked: {reason}")))
@@ -252,6 +245,40 @@ pub struct TransferInput<'a> {
     pub amount_units: i64,
     pub zone_id: &'a str,
     pub metadata: &'a serde_json::Value,
+}
+
+/// Why a zone holds a write (None if it lets it through) and whether it spools.
+async fn zone_gate(
+    tx: &deadpool_postgres::Transaction<'_>,
+    zone_id: &str,
+    request_id: &str,
+) -> Result<(Option<&'static str>, bool), AppError> {
+    let status: String = tx
+        .query_one("SELECT status FROM zones WHERE id=$1", &[&zone_id])
+        .await
+        .map_err(|_| AppError::Internal("zone not found".into()))?
+        .get(0);
+
+    let ctrl_row = tx
+        .query_opt("SELECT writes_blocked, cross_zone_throttle, spool_enabled FROM zone_controls WHERE zone_id=$1", &[&zone_id])
+        .await?;
+    let (wb, throttle, spool_enabled) = ctrl_row
+        .map(|r| (r.get::<_, bool>(0), r.get::<_, i32>(1), r.get::<_, bool>(2)))
+        .unwrap_or((false, THROTTLE_MAX_PCT, false));
+
+    // The throttle is deterministic, so a request is held or passed the same way every time.
+    let reason = if status == "DOWN" {
+        Some("zone down")
+    } else if wb {
+        Some("writes blocked")
+    } else if throttle < THROTTLE_MAX_PCT
+        && (throttle <= 0 || hash_percent(request_id) >= throttle as u32)
+    {
+        Some("throttled")
+    } else {
+        None
+    };
+    Ok((reason, spool_enabled))
 }
 
 async fn apply_transfer_inner(

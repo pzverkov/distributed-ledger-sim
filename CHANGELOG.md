@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Upgrade notes
 - A transfer over 1000000000000 units now answers 400
 - A retry of a request made before a restore answers 409; check the balance before sending it with a new `request_id`
+- A blocked, throttled or down zone now holds debits of its accounts through any zone; credits still arrive
 - A restore keeps the audit log and only fills an empty one from the snapshot
 - Run the new `V6` migration before starting the new backends
 
@@ -19,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A retry of a spooled transfer that failed answers 409 instead of `SPOOLED`
 - Concurrent spool replays no longer mark applied transfers `FAILED`
 - A database error during replay leaves the transfer `PENDING` for the next replay
+- Naming another zone no longer gets a debit past a blocked zone
 - A client retry after a restore no longer applies the transfer twice, also when the transfer committed during the restore
 - A restore records itself in the audit log
 - A snapshot reads the ledger at one instant and refuses to drop pending transfers

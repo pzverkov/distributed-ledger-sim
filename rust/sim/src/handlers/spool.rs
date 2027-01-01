@@ -97,7 +97,7 @@ pub async fn replay_spool(
     // fetch pending spooled transfers
     let rows = client
         .query(
-            "SELECT id::text, request_id, payload_hash, from_account, to_account, amount_units, zone_id, metadata FROM spooled_transfers WHERE zone_id=$1 AND status='PENDING' ORDER BY created_at ASC LIMIT $2",
+            "SELECT id::text, request_id, payload_hash, from_account, to_account, amount_units, zone_id, metadata FROM spooled_transfers s WHERE zone_id=$1 AND status='PENDING' AND NOT EXISTS (SELECT 1 FROM accounts a JOIN zones z ON z.id=a.zone_id LEFT JOIN zone_controls c ON c.zone_id=z.id WHERE a.id=s.from_account AND (z.status='DOWN' OR c.writes_blocked OR c.cross_zone_throttle=0)) ORDER BY created_at ASC LIMIT $2",
             &[&zone_id, &limit],
         )
         .await?;
