@@ -11,6 +11,7 @@
 #   - a restore keeps the audit log and records itself
 #   - a transfer that commits while a restore runs is still remembered
 #   - a snapshot that would drop pending transfers is refused
+#   - an account in a blocked zone cannot be debited through another zone, and can still receive
 set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-ci/docker-compose.test.yml}"
@@ -28,13 +29,13 @@ transfer() { # <port> <request_id> <from> <to> <amount> [zone]
   api "$1" /v1/transfers "{\"request_id\":\"$2\",\"from_account\":\"$3\",\"to_account\":\"$4\",\"amount_units\":$5,\"zone_id\":\"${6:-$ZONE}\",\"metadata\":{}}"
 }
 
-status() { # <port> <request_id> <from> <to> <amount>
+status() { # <port> <request_id> <from> <to> <amount> [zone]
   curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$1/v1/transfers" -H 'Content-Type: application/json' \
-    --data-binary "{\"request_id\":\"$2\",\"from_account\":\"$3\",\"to_account\":\"$4\",\"amount_units\":$5,\"zone_id\":\"$ZONE\",\"metadata\":{}}"
+    --data-binary "{\"request_id\":\"$2\",\"from_account\":\"$3\",\"to_account\":\"$4\",\"amount_units\":$5,\"zone_id\":\"${6:-$ZONE}\",\"metadata\":{}}"
 }
 
-block() { # <port> <true|false>
-  api "$1" "/v1/zones/$ZONE/controls" "{\"writes_blocked\":$2,\"spool_enabled\":true,\"reason\":\"e2e\"}" >/dev/null
+block() { # <port> <true|false> [zone] [spool]
+  api "$1" "/v1/zones/${3:-$ZONE}/controls" "{\"writes_blocked\":$2,\"spool_enabled\":${4:-true},\"reason\":\"e2e\"}" >/dev/null
 }
 
 replay() { api "$1" "/v1/zones/$ZONE/spool/replay" '{"limit":100,"reason":"e2e"}'; }
@@ -53,6 +54,7 @@ expect() { # <description> <got> <want>
 cleanup() {
   sql "DROP TRIGGER IF EXISTS e2e_fail ON transactions; DROP FUNCTION IF EXISTS e2e_fail()" >/dev/null 2>&1 || true
   block 8080 false || true
+  block 8080 false zone-na || true
 }
 trap cleanup EXIT
 
@@ -132,4 +134,28 @@ for pair in sim-go:8080 sim-rust:8081; do
   sql "INSERT INTO spooled_transfers(request_id,payload_hash,from_account,to_account,amount_units,zone_id,fail_reason) SELECT '$id-bulk' || i, 'x', 'a', 'b', 1, '$ZONE', 'e2e' FROM generate_series(1, 5001) i" >/dev/null
   expect "$svc refuses a snapshot that would drop pending transfers" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$port/v1/sim/snapshot" -H "X-Admin-Key: $KEY")" 409
   sql "DELETE FROM spooled_transfers WHERE request_id LIKE '$id-bulk%'" >/dev/null
+
+  # src and dst live in $ZONE, far in zone-na.
+  transfer "$port" "$id-z1" "$id-src" "$id-dst" 10 >/dev/null
+  transfer "$port" "$id-z2" "$id-far" "$id-far2" 1 zone-na >/dev/null
+  block "$port" true "$ZONE" false
+  expect "$svc refuses a debit of a blocked zone through another" "$(status "$port" "$id-z3" "$id-src" "$id-far" 2 zone-na)" 503
+  expect "$svc lets a blocked zone receive" "$(status "$port" "$id-z4" "$id-far" "$id-dst" 2 zone-na)" 200
+
+  block "$port" true
+  expect "$svc spools such a debit" "$(status "$port" "$id-z5" "$id-src" "$id-far" 3 zone-na)" 202
+  expect "$svc holds it in the sender's zone" "$(sql "SELECT zone_id FROM spooled_transfers WHERE request_id='$id-z5'")" "$ZONE"
+  block "$port" false
+  replay "$port" >/dev/null
+  expect "$svc applies it once the sender's zone opens" "$(spooled "$id-z5") $(balance "$id-src")" "APPLIED=1 -13"
+
+  block "$port" true zone-na
+  transfer "$port" "$id-z6" "$id-src" "$id-far" 4 zone-na >/dev/null
+  block "$port" false zone-na
+  block "$port" true
+  api "$port" /v1/zones/zone-na/spool/replay '{"limit":100,"reason":"e2e"}' >/dev/null
+  expect "$svc keeps a transfer pending while its sender's zone is blocked" "$(spooled "$id-z6")" "PENDING=1"
+  block "$port" false
+  api "$port" /v1/zones/zone-na/spool/replay '{"limit":100,"reason":"e2e"}' >/dev/null
+  expect "$svc then applies it" "$(spooled "$id-z6") $(balance "$id-src")" "APPLIED=1 -17"
 done
