@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"os"
 	"os/signal"
 	"syscall"
 	"time"
@@ -18,8 +17,8 @@ func main() {
 		log.Fatalf("insecure configuration: %v", err)
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
 
 	a, err := app.New(ctx, cfg)
 	if err != nil {
@@ -33,21 +32,21 @@ func main() {
 		ReadTimeout:       30 * time.Second,
 	}
 
+	// Drain in-flight requests before their database goes away. The limit stays under
+	// the ten seconds a container runtime waits before it kills the process.
+	drained := make(chan struct{})
 	go func() {
-		<-a.Done()
-		_ = srv.Shutdown(context.Background())
-	}()
-
-	go func() {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
-		<-sig
-		cancel()
-		a.Close()
+		defer close(drained)
+		<-ctx.Done()
+		sctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(sctx)
 	}()
 
 	log.Printf("sim-go listening on :%s", cfg.Port)
 	if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		log.Fatalf("http: %v", err)
 	}
+	<-drained
+	a.Close()
 }
