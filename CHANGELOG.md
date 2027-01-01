@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Upgrade notes
 - A transfer over 1000000000000 units now answers 400
+- A retry of a request made before a restore answers 409; check the balance before sending it with a new `request_id`
+- A restore keeps the audit log and only fills an empty one from the snapshot
+- Run the new `V6` migration before starting the new backends
 
 ### Fixed
 - Go: amounts past 2^53 no longer hash alike, and a restore keeps large balances exact
@@ -16,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A retry of a spooled transfer that failed answers 409 instead of `SPOOLED`
 - Concurrent spool replays no longer mark applied transfers `FAILED`
 - A database error during replay leaves the transfer `PENDING` for the next replay
+- A client retry after a restore no longer applies the transfer twice
+- A restore records itself in the audit log
+- A snapshot reads the ledger at one instant and refuses to drop pending transfers
 
 ## [0.10.0] - 2026-12-22
 
