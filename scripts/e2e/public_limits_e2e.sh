@@ -5,6 +5,7 @@
 #     while a replayed request_id still answers 200
 #   - a transfer sent as text/plain is refused with 415, so another site cannot post one unasked
 #   - a browser may send X-Actor
+#   - a backend asked to stop exits cleanly instead of being killed
 # Recreates each backend with a cap, then puts it back without one.
 set -euo pipefail
 
@@ -52,4 +53,6 @@ for pair in sim-go:8080 sim-rust:8081; do
   expect "$svc refuses a body that is not JSON" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$port/v1/transfers" -H 'Content-Type: text/plain' --data-binary '{}')" 415
   allowed="$(curl -s -D - -o /dev/null -X OPTIONS "http://localhost:$port/v1/transfers" -H 'Origin: http://localhost:5173' -H 'Access-Control-Request-Method: POST' | tr -d '\r' | grep -i '^access-control-allow-headers:' | grep -ci 'x-actor' || true)"
   expect "$svc lets a browser send X-Actor" "$allowed" 1
+  compose stop "$svc" >/dev/null 2>&1
+  expect "$svc stops cleanly" "$(docker inspect -f '{{.State.ExitCode}}' "$(compose ps -aq "$svc")")" 0
 done
