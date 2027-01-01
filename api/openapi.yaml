@@ -95,7 +95,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/TransferSpooledResponse"
         "409":
-          description: Idempotency conflict
+          description: Idempotency conflict, or a retry of a spooled transfer that failed
         "413":
           description: Body over 16 KiB
         "429":

@@ -172,6 +172,10 @@ func (a *API) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "idempotency conflict", http.StatusConflict)
 			return
 		}
+		if ledger.IsSpoolFailed(err) {
+			http.Error(w, err.Error(), http.StatusConflict)
+			return
+		}
 		if ledger.IsZoneDown(err) {
 			http.Error(w, "zone down", http.StatusServiceUnavailable)
 			return

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 
@@ -54,12 +55,14 @@ var (
 	ErrZoneDown            = errors.New("zone down")
 	ErrZoneBlocked         = errors.New("zone blocked")
 	ErrStoreFull           = errors.New("transfer limit reached")
+	ErrSpoolFailed         = errors.New("spooled transfer failed; send it again with a new request_id")
 )
 
 func IsIdempotencyConflict(err error) bool { return errors.Is(err, ErrIdempotencyConflict) }
 func IsZoneDown(err error) bool            { return errors.Is(err, ErrZoneDown) }
 func IsZoneBlocked(err error) bool         { return errors.Is(err, ErrZoneBlocked) }
 func IsStoreFull(err error) bool           { return errors.Is(err, ErrStoreFull) }
+func IsSpoolFailed(err error) bool         { return errors.Is(err, ErrSpoolFailed) }
 
 func (l *Ledger) ListZones(ctx context.Context) ([]Zone, error) {
 	rows, err := l.db.Query(ctx, `SELECT id,name,status,updated_at FROM zones ORDER BY id`)
@@ -94,6 +97,16 @@ func (l *Ledger) ensureAccount(ctx context.Context, tx pgx.Tx, accountID, zoneID
 }
 
 func (l *Ledger) CreateTransfer(ctx context.Context, in CreateTransferInput) (*Transaction, *string, error) {
+	txn, spoolID, err := l.createTransfer(ctx, in)
+	// Another request inserted the same request_id first. It has committed, so a second pass answers like it.
+	var pg *pgconn.PgError
+	if errors.As(err, &pg) && pg.Code == "23505" {
+		return l.createTransfer(ctx, in)
+	}
+	return txn, spoolID, err
+}
+
+func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*Transaction, *string, error) {
 	// serialize metadata
 	metaBytes, err := json.Marshal(in.Metadata)
 	if err != nil {
@@ -156,11 +169,15 @@ func (l *Ledger) CreateTransfer(ctx context.Context, in CreateTransferInput) (*T
 	// idempotency check for previously spooled transfer
 	var existingSpoolID string
 	var existingSpoolHash string
-	err = tx.QueryRow(ctx, `SELECT id::text,payload_hash FROM spooled_transfers WHERE request_id=$1`, in.RequestID).
-		Scan(&existingSpoolID, &existingSpoolHash)
+	var existingSpoolStatus string
+	err = tx.QueryRow(ctx, `SELECT id::text,payload_hash,status FROM spooled_transfers WHERE request_id=$1`, in.RequestID).
+		Scan(&existingSpoolID, &existingSpoolHash, &existingSpoolStatus)
 	if err == nil {
 		if existingSpoolHash != in.PayloadHash {
 			return nil, nil, ErrIdempotencyConflict
+		}
+		if existingSpoolStatus == "FAILED" {
+			return nil, nil, ErrSpoolFailed
 		}
 		_ = tx.Commit(ctx)
 		return nil, &existingSpoolID, nil

@@ -12,6 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - Go: amounts past 2^53 no longer hash alike, and a restore keeps large balances exact
+- Identical concurrent requests get the same answer instead of a 500
+- A retry of a spooled transfer that failed answers 409 instead of `SPOOLED`
 - Concurrent spool replays no longer mark applied transfers `FAILED`
 - A database error during replay leaves the transfer `PENDING` for the next replay
 
