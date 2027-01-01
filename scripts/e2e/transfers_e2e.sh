@@ -180,6 +180,13 @@ wait_for "sim-rust picks up a broker that started late" \
   "SELECT count(*) FROM incidents WHERE related_txn_id='$LATE_TXN'::uuid" 1
 docker compose -f "$COMPOSE_FILE" start sim-go >/dev/null 2>&1
 
+# An event no consumer can read ends up in the dead-letter table. Analytics is checked because only
+# sim-rust creates that consumer.
+POISON="00000000-0000-4000-9000-$(printf '%012d' $$)"
+psql_q "INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload) VALUES('TRANSFER_POSTED','transaction','$POISON', jsonb_build_object('event_id','$POISON','schema_version',999))" >/dev/null
+wait_for "an unreadable event is dead-lettered" \
+  "SELECT count(*) FROM dead_letter_events WHERE consumer='analytics-v1' AND payload->>'event_id'='$POISON'" 1
+
 # The Go fraud consumer raises one incident per event, however often the event arrives.
 # Both backends share the consumer, so sim-rust is off while sim-go is checked.
 compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
