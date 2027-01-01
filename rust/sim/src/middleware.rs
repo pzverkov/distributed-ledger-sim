@@ -60,7 +60,7 @@ fn apply_cors_headers(res: &mut Response, allowed_origin: Option<String>) {
         );
         res.headers_mut().insert(
             header::ACCESS_CONTROL_ALLOW_HEADERS,
-            HeaderValue::from_static("Content-Type,X-Admin-Key"),
+            HeaderValue::from_static("Content-Type,X-Admin-Key,X-Actor"),
         );
     }
 }

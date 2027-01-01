@@ -3,7 +3,9 @@ package web
 import (
 	"errors"
 	"log/slog"
+	"mime"
 	"net/http"
+	"strings"
 
 	"time-ledger-sim/go/internal/ledger"
 )
@@ -25,6 +27,21 @@ func LimitBody(next http.Handler) http.Handler {
 			limit = maxTransferBytes
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, limit)
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RequireJSON refuses a POST body of any other content type. A browser sends a text/plain
+// POST across origins without a preflight, so decoding one would let any page write.
+func RequireJSON(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.ContentLength != 0 {
+			t, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if t != "application/json" && !strings.HasSuffix(t, "+json") {
+				http.Error(w, "content-type must be application/json", http.StatusUnsupportedMediaType)
+				return
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }
