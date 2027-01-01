@@ -3,6 +3,8 @@
 #   - a transfer body over 16 KiB is refused with 413
 #   - MAX_STORED_TRANSFERS refuses new transfers with 503 once reached,
 #     while a replayed request_id still answers 200
+#   - a transfer sent as text/plain is refused with 415, so another site cannot post one unasked
+#   - a browser may send X-Actor
 # Recreates each backend with a cap, then puts it back without one.
 set -euo pipefail
 
@@ -47,4 +49,7 @@ for pair in sim-go:8080 sim-rust:8081; do
   expect "$svc accepts the last transfer under the cap" "$(post "$port" "$id-1" '{}')" 200
   expect "$svc refuses a transfer past the cap" "$(post "$port" "$id-2" '{}')" 503
   expect "$svc still answers a replay" "$(post "$port" "$id-1" '{}')" 200
+  expect "$svc refuses a body that is not JSON" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$port/v1/transfers" -H 'Content-Type: text/plain' --data-binary '{}')" 415
+  allowed="$(curl -s -D - -o /dev/null -X OPTIONS "http://localhost:$port/v1/transfers" -H 'Origin: http://localhost:5173' -H 'Access-Control-Request-Method: POST' | tr -d '\r' | grep -i '^access-control-allow-headers:' | grep -ci 'x-actor' || true)"
+  expect "$svc lets a browser send X-Actor" "$allowed" 1
 done
