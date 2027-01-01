@@ -55,6 +55,7 @@ export default function App() {
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
 
   const [busy, setBusy] = useState(false);
+  const [sending, setSending] = useState(false);
   const [toasts, setToasts] = useState<ToastMsg[]>([]);
   const [modal, setModal] = useState<{ title: string; body: any } | null>(null);
 
@@ -536,11 +537,17 @@ export default function App() {
                 from={transferFrom}
                 to={transferTo}
                 amount={transferAmount}
-                busy={busy}
+                busy={busy || sending}
                 onFromChange={setTransferFrom}
                 onToChange={setTransferTo}
                 onAmountChange={setTransferAmount}
-                onSend={() => createTransfer(transferFrom, transferTo, transferAmount, selectedZoneId, { mode: "manual" })}
+                onSend={() => {
+                  // A second click while this one is out would move the time twice.
+                  setSending(true);
+                  createTransfer(transferFrom, transferTo, transferAmount, selectedZoneId, { mode: "manual" })
+                    .catch(() => {})
+                    .finally(() => setSending(false));
+                }}
               />
             <TransactionsTable txns={txns} onView={viewTxn} />
             <BalancesTable balances={balances} />
