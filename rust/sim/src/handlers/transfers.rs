@@ -290,12 +290,14 @@ async fn apply_transfer_inner(
     Ok((txn_id, created_at))
 }
 
-/// Apply a transfer bypassing zone gating (used by spool replay).
-/// Idempotency is still enforced.
-pub async fn apply_transfer_bypass(
+/// Apply a spooled transfer, bypassing zone gating. Idempotency is still enforced.
+/// The spool row is claimed and marked APPLIED in the same transaction as the transfer.
+/// Returns false when the row is no longer pending or another replay holds it.
+pub async fn apply_spooled(
     st: &AppState,
+    spool_id: &str,
     inp: &TransferInput<'_>,
-) -> Result<String, AppError> {
+) -> Result<bool, AppError> {
     let TransferInput {
         request_id,
         payload_hash,
@@ -304,24 +306,38 @@ pub async fn apply_transfer_bypass(
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
 
+    let claimed = tx
+        .query_opt(
+            "SELECT 1 FROM spooled_transfers WHERE id=$1::text::uuid AND status='PENDING' FOR UPDATE SKIP LOCKED",
+            &[&spool_id],
+        )
+        .await?;
+    if claimed.is_none() {
+        return Ok(false);
+    }
+
     // idempotency check
     let existing = tx
         .query_opt(
-            "SELECT id::text, payload_hash FROM transactions WHERE request_id=$1",
+            "SELECT payload_hash FROM transactions WHERE request_id=$1",
             &[&request_id],
         )
         .await?;
-    if let Some(r) = existing {
-        let ph: String = r.get(1);
-        if ph != *payload_hash {
+    match existing {
+        Some(r) if r.get::<_, String>(0) != *payload_hash => {
             return Err(AppError::Conflict("idempotency conflict".into()));
         }
-        tx.commit().await?;
-        return Ok(r.get(0));
+        Some(_) => {}
+        None => {
+            apply_transfer_inner(&tx, inp).await?;
+        }
     }
 
-    let (txn_id, _) = apply_transfer_inner(&tx, inp).await?;
-
+    tx.execute(
+        "UPDATE spooled_transfers SET status='APPLIED', updated_at=now(), applied_at=now(), fail_reason=NULL WHERE id=$1::text::uuid",
+        &[&spool_id],
+    )
+    .await?;
     tx.commit().await?;
-    Ok(txn_id)
+    Ok(true)
 }

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Concurrent spool replays no longer mark applied transfers `FAILED`
+- A database error during replay leaves the transfer `PENDING` for the next replay
+
 ## [0.10.0] - 2026-12-22
 
 Safer to put on the internet: the rate limit holds against a forged header, storage has a cap and a release must pass the security checks. If you run with `TRUST_PROXY_HEADERS` on, upgrade.

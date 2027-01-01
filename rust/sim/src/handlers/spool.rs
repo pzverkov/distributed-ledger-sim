@@ -9,7 +9,7 @@ use tracing::warn;
 use crate::config::THROTTLE_MAX_PCT;
 use crate::error::AppError;
 use crate::handlers::admin;
-use crate::handlers::transfers::{TransferInput, apply_transfer_bypass};
+use crate::handlers::transfers::{TransferInput, apply_spooled};
 use crate::state::AppState;
 
 #[derive(Serialize)]
@@ -115,8 +115,9 @@ pub async fn replay_spool(
         let zone_id_val: String = row.get("zone_id");
         let metadata: serde_json::Value = row.get("metadata");
 
-        let result = apply_transfer_bypass(
+        let result = apply_spooled(
             &st,
+            &spool_id,
             &TransferInput {
                 request_id: &request_id,
                 payload_hash: &payload_hash,
@@ -130,30 +131,24 @@ pub async fn replay_spool(
         .await;
 
         match result {
-            Ok(_) => {
-                applied += 1;
-                if let Err(e) = client
-                    .execute(
-                        "UPDATE spooled_transfers SET status='APPLIED', updated_at=now(), applied_at=now(), fail_reason=NULL WHERE id=$1::text::uuid",
-                        &[&spool_id],
-                    )
-                    .await
-                {
-                    warn!(error = %e, spool_id, "failed to mark spooled transfer APPLIED");
-                }
-            }
-            Err(e) => {
+            Ok(true) => applied += 1,
+            Ok(false) => {}
+            // Only a conflicting request_id can never succeed. Anything else stays PENDING for the next replay.
+            Err(AppError::Conflict(reason)) => {
                 failed += 1;
-                let reason = format!("{e:?}");
                 if let Err(e) = client
                     .execute(
-                        "UPDATE spooled_transfers SET status='FAILED', updated_at=now(), fail_reason=$2 WHERE id=$1::text::uuid",
+                        "UPDATE spooled_transfers SET status='FAILED', updated_at=now(), fail_reason=$2 WHERE id=$1::text::uuid AND status='PENDING'",
                         &[&spool_id, &reason],
                     )
                     .await
                 {
                     warn!(error = %e, spool_id, "failed to mark spooled transfer FAILED");
                 }
+            }
+            Err(e) => {
+                failed += 1;
+                warn!(error = ?e, spool_id, "spooled transfer not applied, left PENDING");
             }
         }
     }

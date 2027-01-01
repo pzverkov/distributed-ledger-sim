@@ -983,44 +983,49 @@ func (l *Ledger) applyTransferTx(ctx context.Context, tx pgx.Tx, in CreateTransf
 	return txnID, createdAt, nil
 }
 
-// ApplyTransferBypass applies a transfer without zone gating (used for spool replay).
-// Idempotency is still enforced by request_id + payload_hash.
-func (l *Ledger) ApplyTransferBypass(ctx context.Context, in CreateTransferInput) (*Transaction, error) {
+// applySpooled applies a spooled transfer, bypassing zone gating.
+// The spool row is claimed and marked APPLIED in the same transaction as the transfer.
+// It returns false when the row is no longer pending or another replay holds it.
+func (l *Ledger) applySpooled(ctx context.Context, spoolID string, in CreateTransferInput) (bool, error) {
 	metaBytes, err := json.Marshal(in.Metadata)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 
 	tx, err := l.db.BeginTx(ctx, pgx.TxOptions{})
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// idempotency
-	var existingID string
-	var existingHash string
-	var createdAt time.Time
-	err = tx.QueryRow(ctx, `SELECT id::text,payload_hash,created_at FROM transactions WHERE request_id=$1`, in.RequestID).
-		Scan(&existingID, &existingHash, &createdAt)
-	if err == nil {
-		if existingHash != in.PayloadHash {
-			return nil, ErrIdempotencyConflict
-		}
-		_ = tx.Commit(ctx)
-		return &Transaction{ID: existingID, RequestID: in.RequestID, CreatedAt: createdAt}, nil
+	var claimed int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM spooled_transfers WHERE id=$1::uuid AND status='PENDING' FOR UPDATE SKIP LOCKED`, spoolID).Scan(&claimed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
 	}
-	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return nil, err
-	}
-
-	txnID, createdAt, err := l.applyTransferTx(ctx, tx, in, metaBytes)
 	if err != nil {
-		return nil, err
+		return false, err
 	}
 
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+	// idempotency
+	var existingHash string
+	err = tx.QueryRow(ctx, `SELECT payload_hash FROM transactions WHERE request_id=$1`, in.RequestID).Scan(&existingHash)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		if _, _, err := l.applyTransferTx(ctx, tx, in, metaBytes); err != nil {
+			return false, err
+		}
+	case err != nil:
+		return false, err
+	case existingHash != in.PayloadHash:
+		return false, ErrIdempotencyConflict
 	}
-	return &Transaction{ID: txnID, RequestID: in.RequestID, CreatedAt: createdAt}, nil
+
+	if _, err := tx.Exec(ctx, `UPDATE spooled_transfers SET status='APPLIED', updated_at=now(), applied_at=now(), fail_reason=NULL WHERE id=$1::uuid`, spoolID); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	return true, nil
 }
