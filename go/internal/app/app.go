@@ -28,7 +28,6 @@ type App struct {
 	shutdownTracer func(context.Context) error
 
 	router http.Handler
-	done   chan struct{}
 }
 
 func New(ctx context.Context, cfg Config) (*App, error) {
@@ -92,7 +91,6 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	a := &App{
 		cfg: cfg, log: logger, db: db, nc: nc, js: js,
 		shutdownTracer: shutdown,
-		done:           make(chan struct{}),
 	}
 
 	r := chi.NewRouter()
@@ -127,10 +125,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 
 func (a *App) Router() http.Handler { return a.router }
 
-func (a *App) Done() <-chan struct{} { return a.done }
-
 func (a *App) Close() {
-	defer close(a.done)
 	if a.nc != nil {
 		a.nc.Close()
 	}

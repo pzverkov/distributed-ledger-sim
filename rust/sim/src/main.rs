@@ -416,7 +416,7 @@ async fn main() {
         app.into_make_service_with_connect_info::<SocketAddr>(),
     )
     .with_graceful_shutdown(async move {
-        tokio::signal::ctrl_c().await.ok();
+        stop_signal().await;
         info!("shutting down");
         cancel.cancel();
     })
@@ -427,4 +427,19 @@ async fn main() {
     if let Some(p) = otel_provider {
         let _ = p.shutdown();
     }
+}
+
+/// Resolves on Ctrl-C, or on the SIGTERM a container runtime sends.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).expect("install the SIGTERM handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    tokio::signal::ctrl_c().await.ok();
 }
