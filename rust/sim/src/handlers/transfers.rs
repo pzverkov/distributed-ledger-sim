@@ -73,7 +73,6 @@ async fn submit(
 
     let (mut blocked_reason, mut spool_enabled) =
         zone_gate(&tx, &req.zone_id, &req.request_id).await?;
-    let mut gate_zone = req.zone_id.clone();
 
     // idempotency check (transactions table)
     let existing = tx
@@ -153,8 +152,8 @@ async fn submit(
             )
             .await?;
         if let Some(row) = home {
-            gate_zone = row.get(0);
-            (blocked_reason, spool_enabled) = zone_gate(&tx, &gate_zone, &req.request_id).await?;
+            let zone: String = row.get(0);
+            (blocked_reason, spool_enabled) = zone_gate(&tx, &zone, &req.request_id).await?;
         }
     }
 
@@ -181,14 +180,14 @@ async fn submit(
             let spool_row = tx
                 .query_one(
                     "INSERT INTO spooled_transfers(request_id,payload_hash,from_account,to_account,amount_units,zone_id,metadata,fail_reason) VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id::text",
-                    &[&req.request_id, &hash, &req.from_account, &req.to_account, &req.amount_units, &gate_zone, &req.metadata, &reason],
+                    &[&req.request_id, &hash, &req.from_account, &req.to_account, &req.amount_units, &req.zone_id, &req.metadata, &reason],
                 )
                 .await?;
             let spool_id: String = spool_row.get(0);
 
             tx.execute(
                 "INSERT INTO audit_log(actor,action,target_type,target_id,reason,details) VALUES('system','SPOOL_TRANSFER','zone',$1,$2, jsonb_build_object('request_id',$3::text,'spool_id',$4::text))",
-                &[&gate_zone, &reason, &req.request_id, &spool_id],
+                &[&req.zone_id, &reason, &req.request_id, &spool_id],
             ).await?;
 
             tx.commit().await?;
