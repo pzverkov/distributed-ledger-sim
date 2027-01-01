@@ -49,6 +49,7 @@ pub trait EventHandler: Send + Sync {
 #[async_trait]
 pub trait EventConsumer: Send + Sync {
     /// Consume until `cancel` fires, invoking `handler` per message.
-    /// Acks on `Ok`, leaves un-acked on `Err` (bounded by `MAX_DELIVER`).
+    /// Acks on `Ok`. An `Err` redelivers; after `MAX_DELIVER` tries the event is dead-lettered,
+    /// and it stays on the broker until that write succeeds.
     async fn run(&self, handler: Arc<dyn EventHandler>, cancel: CancellationToken);
 }
