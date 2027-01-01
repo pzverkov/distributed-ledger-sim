@@ -145,6 +145,19 @@ impl RedpandaConsumer {
         })
     }
 
+    /// Read `offset` again, after the same pause a NATS redelivery waits.
+    async fn rewind(&self, partition: i32, offset: i64) {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        if let Err(e) = self.consumer.seek(
+            &self.topic,
+            partition,
+            Offset::Offset(offset),
+            Duration::from_secs(5),
+        ) {
+            warn!(error = %e, offset, "seek failed");
+        }
+    }
+
     fn commit_offset(&self, partition: i32, offset: i64) -> Result<(), BrokerError> {
         let mut tpl = TopicPartitionList::new();
         tpl.add_partition_offset(&self.topic, partition, Offset::Offset(offset + 1))?;
@@ -229,17 +242,14 @@ impl EventConsumer for RedpandaConsumer {
                                 attempts = 0;
                             }
                             Err(dlq_err) => {
+                                // Stay on this offset: a later commit would skip it.
                                 warn!(error = %dlq_err, offset, "dead-letter write failed, will retry");
+                                self.rewind(partition, offset).await;
                             }
                         }
                     } else {
                         warn!(error = %e, offset, attempts, "handler failed, seeking back to reprocess");
-                        let _ = self.consumer.seek(
-                            &self.topic,
-                            partition,
-                            Offset::Offset(offset),
-                            Duration::from_secs(5),
-                        );
+                        self.rewind(partition, offset).await;
                     }
                 }
             }

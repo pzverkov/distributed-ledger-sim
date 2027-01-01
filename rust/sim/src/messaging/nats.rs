@@ -1,4 +1,5 @@
 use async_nats::jetstream;
+use async_nats::jetstream::consumer::FromConsumer;
 use async_trait::async_trait;
 use futures::StreamExt;
 use std::sync::Arc;
@@ -92,17 +93,26 @@ impl NatsConsumer {
         &self,
     ) -> Result<jetstream::consumer::PullConsumer, async_nats::Error> {
         let stream = self.js.get_stream(STREAM_NAME).await?;
-        let consumer = stream
+        // No delivery limit on the server: a spent one drops the event, also when the
+        // dead-letter write failed. The handler loop dead-letters after MAX_DELIVER itself.
+        let mut consumer = stream
             .get_or_create_consumer(
                 &self.durable,
                 jetstream::consumer::pull::Config {
                     durable_name: Some(self.durable.clone()),
                     filter_subject: self.filter_subject.clone(),
-                    max_deliver: MAX_DELIVER,
                     ..Default::default()
                 },
             )
             .await?;
+        // A consumer from an earlier release still has a limit stored.
+        let stored = &consumer.cached_info().config;
+        if stored.max_deliver > 0 {
+            let mut config =
+                jetstream::consumer::pull::Config::try_from_consumer_config(stored.clone())?;
+            config.max_deliver = -1;
+            consumer = stream.create_consumer(config).await?;
+        }
         Ok(consumer)
     }
 }
@@ -157,8 +167,7 @@ impl EventConsumer for NatsConsumer {
                             Err(e) => {
                                 let delivered = msg.info().map(|i| i.delivered).unwrap_or(0);
                                 if delivered >= MAX_DELIVER {
-                                    // Last allowed delivery: dead-letter and ack to
-                                    // terminate (naking here would drop it unrecorded).
+                                    // Out of retries: dead-letter, then ack to end them.
                                     match self
                                         .dlq
                                         .dead_letter(
