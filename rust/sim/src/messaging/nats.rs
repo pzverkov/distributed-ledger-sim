@@ -120,11 +120,16 @@ impl NatsConsumer {
 #[async_trait]
 impl EventConsumer for NatsConsumer {
     async fn run(&self, handler: Arc<dyn EventHandler>, cancel: CancellationToken) {
-        let consumer = match self.create_consumer().await {
-            Ok(c) => c,
-            Err(e) => {
-                warn!(error = %e, durable = %self.durable, "consumer setup failed, skipping");
-                return;
+        let consumer = loop {
+            match self.create_consumer().await {
+                Ok(c) => break c,
+                Err(e) => {
+                    warn!(error = %e, durable = %self.durable, "consumer setup failed, retrying")
+                }
+            }
+            tokio::select! {
+                _ = cancel.cancelled() => return,
+                _ = tokio::time::sleep(Duration::from_secs(2)) => {}
             }
         };
 
