@@ -96,13 +96,19 @@ func (c *FraudConsumer) handleMsg(ctx context.Context, msg *nats.Msg) error {
 
 	// basic fraud rule: unusually large transfer triggers incident
 	if ev.AmountUnits >= 3600 { // 1 hour worth (in seconds)
-		_, err := tx.Exec(ctx, `
+		// A restore can remove the transaction while its event is still on the stream. With no
+		// row to point at there is no incident, and retrying cannot bring one back.
+		tag, err := tx.Exec(ctx, `
       INSERT INTO incidents(zone_id, related_txn_id, severity, title, details)
-      VALUES($1, $2::uuid, 'WARN', 'Large time transfer', jsonb_build_object('amount_units',$3::bigint,'rule','large_transfer','checklist','[{"id":"confirm-amount","label":"Confirm the amount with the sender","done":false},{"id":"review-history","label":"Review recent transfers on both accounts","done":false},{"id":"decide","label":"Hold the account or clear the alert","done":false}]'::jsonb))
+      SELECT $1, $2::uuid, 'WARN', 'Large time transfer', jsonb_build_object('amount_units',$3::bigint,'rule','large_transfer','checklist','[{"id":"confirm-amount","label":"Confirm the amount with the sender","done":false},{"id":"review-history","label":"Review recent transfers on both accounts","done":false},{"id":"decide","label":"Hold the account or clear the alert","done":false}]'::jsonb)
+      WHERE EXISTS (SELECT 1 FROM transactions WHERE id = $2::uuid)
     `, ev.ZoneID, ev.TransactionID, ev.AmountUnits)
 		if err != nil {
 			c.log.Warn("incident insert failed", "event_id", ev.EventID, "err", err.Error())
 			return err
+		}
+		if tag.RowsAffected() == 0 {
+			c.log.Warn("transaction is gone, no incident raised", "event_id", ev.EventID, "transaction_id", ev.TransactionID)
 		}
 	}
 
