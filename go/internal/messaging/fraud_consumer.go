@@ -1,7 +1,9 @@
 package messaging
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -10,6 +12,8 @@ import (
 	"github.com/nats-io/nats.go"
 	"log/slog"
 	"math"
+	"strings"
+	"unicode/utf8"
 )
 
 type FraudConsumer struct {
@@ -125,7 +129,7 @@ func (c *FraudConsumer) deadLetter(ctx context.Context, msg *nats.Msg, eventID, 
 		delivered = meta.NumDelivered
 	}
 	_, err := c.db.Exec(ctx, `INSERT INTO dead_letter_events(consumer,event_id,payload,error,delivered) VALUES('fraud-v1',NULLIF($1,''),$2,$3,$4)`,
-		eventID, storable(msg.Data), reason, int32(min(delivered, math.MaxInt32)))
+		strings.ToValidUTF8(strings.ReplaceAll(eventID, "\x00", ""), ""), storable(msg.Data), reason, int32(min(delivered, math.MaxInt32)))
 	if err != nil {
 		c.log.Warn("dead-letter write failed", "event_id", eventID, "err", err.Error())
 		return err
@@ -135,11 +139,12 @@ func (c *FraudConsumer) deadLetter(ctx context.Context, msg *nats.Msg, eventID, 
 	return nil
 }
 
-// storable renders a body for the jsonb column.
+// storable renders a body for the jsonb column, which refuses NUL, invalid UTF-8, lone
+// surrogates and huge numbers. Anything carrying a unicode escape is kept as hex, to be safe.
 func storable(data []byte) string {
-	if json.Valid(data) {
+	var v any
+	if json.Unmarshal(data, &v) == nil && utf8.Valid(data) && !bytes.Contains(data, []byte(`\u`)) {
 		return string(data)
 	}
-	b, _ := json.Marshal(map[string]string{"raw": string(data)})
-	return string(b)
+	return `{"raw_hex":"` + hex.EncodeToString(data) + `"}`
 }
