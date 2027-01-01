@@ -2,6 +2,7 @@
 # Checks the ledger's record keeping against both backends:
 #   - two replays at once apply each spooled transfer once and leave it APPLIED
 #   - a database error during replay leaves the transfer PENDING, and the next replay applies it
+#   - a transfer that can never apply is marked FAILED, so it does not hold up the queue
 set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-ci/docker-compose.test.yml}"
@@ -61,4 +62,13 @@ for pair in sim-go:8080 sim-rust:8081; do
   sql "DROP TRIGGER e2e_fail ON transactions" >/dev/null
   replay "$port" >/dev/null
   expect "$svc applies it on the next replay" "$(spooled "$id-t") $(balance "$id-d")" "APPLIED=1 7"
+
+  # A full balance column cannot take another unit, now or on any later replay.
+  block "$port" true
+  transfer "$port" "$id-o" "$id-e" "$id-f" 1 >/dev/null
+  block "$port" false
+  sql "INSERT INTO accounts(id, zone_id) VALUES('$id-f', '$ZONE'); INSERT INTO balances(account_id, balance_units) VALUES('$id-f', 9223372036854775807)" >/dev/null
+  replay "$port" >/dev/null
+  expect "$svc fails a transfer that cannot apply" "$(spooled "$id-o")" "FAILED=1"
+  sql "UPDATE balances SET balance_units = 0 WHERE account_id='$id-f'" >/dev/null
 done

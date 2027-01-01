@@ -133,8 +133,8 @@ pub async fn replay_spool(
         match result {
             Ok(true) => applied += 1,
             Ok(false) => {}
-            // Only a conflicting request_id can never succeed. Anything else stays PENDING for the next replay.
-            Err(AppError::Conflict(reason)) => {
+            // These can never succeed. Anything else stays PENDING for the next replay.
+            Err(AppError::Conflict(reason) | AppError::Rejected(reason)) => {
                 failed += 1;
                 if let Err(e) = client
                     .execute(

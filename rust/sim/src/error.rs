@@ -9,13 +9,15 @@ pub enum AppError {
     Conflict(String),
     Unavailable(String),
     Internal(String),
+    /// The database refuses the values themselves, so a retry cannot succeed. Answers like Internal.
+    Rejected(String),
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
         // Internal details are logged server-side and never sent to the client,
         // so SQL/driver errors are not disclosed.
-        if let Self::Internal(detail) = &self {
+        if let Self::Internal(detail) | Self::Rejected(detail) = &self {
             tracing::error!(error = %detail, "internal error");
         }
         let (status, code, message) = match self {
@@ -24,7 +26,7 @@ impl IntoResponse for AppError {
             Self::NotFound(m) => (StatusCode::NOT_FOUND, "not_found", m),
             Self::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
             Self::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m),
-            Self::Internal(_) => (
+            Self::Internal(_) | Self::Rejected(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
                 "internal error".to_string(),
@@ -42,7 +44,16 @@ impl From<deadpool_postgres::PoolError> for AppError {
 
 impl From<tokio_postgres::Error> for AppError {
     fn from(e: tokio_postgres::Error) -> Self {
-        Self::Internal(e.to_string())
+        match e.code() {
+            // SQLSTATE 22 is a data error, 23 a constraint; 23505 is a race that a retry settles.
+            Some(c)
+                if (c.code().starts_with("22") || c.code().starts_with("23"))
+                    && c.code() != "23505" =>
+            {
+                Self::Rejected(e.to_string())
+            }
+            _ => Self::Internal(e.to_string()),
+        }
     }
 }
 
