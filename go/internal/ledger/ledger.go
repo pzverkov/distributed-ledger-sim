@@ -399,6 +399,12 @@ func (l *Ledger) Snapshot(ctx context.Context) (map[string]any, error) {
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// Wait out a restore before the first read: a truncate looks empty to an older snapshot.
+	// The order is the one a restore locks in.
+	if _, err := tx.Exec(ctx, `LOCK TABLE zone_controls, incidents, spooled_transfers, accounts, balances IN ACCESS SHARE MODE`); err != nil {
+		return nil, err
+	}
+
 	zones, err := listZones(ctx, tx)
 	if err != nil {
 		return nil, err
