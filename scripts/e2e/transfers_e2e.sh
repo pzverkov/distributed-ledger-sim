@@ -156,3 +156,25 @@ psql_q "DELETE FROM accounts WHERE id LIKE 'bulk-%'" >/dev/null
 rm -f "$body"
 
 echo "e2e PASSED"
+
+# The Go fraud consumer raises one incident per event, however often the event arrives.
+# Both backends share the consumer, so sim-rust is off while sim-go is checked.
+compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
+if [ -n "$(compose ps -q sim-go)" ]; then
+  trap 'compose start sim-rust >/dev/null 2>&1' EXIT
+  compose stop sim-rust >/dev/null 2>&1
+  large() { # <request_id>
+    curl -fsS -X POST "$GO_URL/v1/transfers" -H 'Content-Type: application/json' \
+      -d "{\"request_id\":\"$1\",\"from_account\":\"a\",\"to_account\":\"b\",\"amount_units\":5000,\"zone_id\":\"$ZONE\",\"metadata\":{}}" |
+      python3 -c 'import sys,json;print(json.load(sys.stdin)["transaction_id"])'
+  }
+  incidents() { echo "SELECT count(*) FROM incidents WHERE related_txn_id='$1'::uuid"; }
+
+  first="$(large "$REQ_ID-go1")"
+  wait_for "sim-go raises an incident" "$(incidents "$first")" 1
+  # The same event again under a new message id.
+  psql_q "INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload) SELECT event_type,aggregate_type,aggregate_id, payload || jsonb_build_object('event_id', id::text) FROM outbox_events WHERE aggregate_id='$first'" >/dev/null
+  later="$(large "$REQ_ID-go2")"
+  wait_for "sim-go reads on past the repeat" "$(incidents "$later")" 1
+  wait_for "sim-go raises no second incident for it" "$(incidents "$first")" 1
+fi
