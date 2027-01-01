@@ -41,7 +41,7 @@ intentional ([ADR 0002](adr/0002-rust-reference-backend.md)).
 | Redpanda / Kafka API | no | yes (`--features redpanda`) |
 | Explicit ack-on-success, redelivery on error | partial | yes |
 | Trace context propagated across the broker | no | yes |
-| Dead-letter queue for poison events | no | yes |
+| Dead-letter queue for poison events | partial (unreadable events) | yes |
 | Event `schema_version` stamped + unknown version rejected | yes | yes |
 
 ## Security and resilience

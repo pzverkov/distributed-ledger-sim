@@ -28,6 +28,6 @@ consumer groups.
 - A breaking change (renamed/removed field, changed meaning) bumps the version.
 - Consumers reject an event whose version they do not support rather than
   mis-parsing it: the Rust consumers return an error so the message follows the
-  dead-letter path, and the Go consumer logs and skips (no DLQ on that consumer).
+  dead-letter path, and the Go consumer writes it to `dead_letter_events` at once.
 - A missing `schema_version` is treated as the current version, so events that
   were already in flight when versioning was introduced still process.
