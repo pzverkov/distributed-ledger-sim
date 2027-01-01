@@ -39,7 +39,7 @@ intentional ([ADR 0002](adr/0002-rust-reference-backend.md)).
 | Swappable broker behind traits | no | yes (`EventPublisher`/`EventConsumer`/`EventHandler`) |
 | NATS JetStream | yes | yes (default) |
 | Redpanda / Kafka API | no | yes (`--features redpanda`) |
-| Explicit ack-on-success, bounded redelivery, poison drop | partial | yes |
+| Explicit ack-on-success, redelivery on error | partial | yes |
 | Trace context propagated across the broker | no | yes |
 | Dead-letter queue for poison events | no | yes |
 | Event `schema_version` stamped + unknown version rejected | yes | yes |

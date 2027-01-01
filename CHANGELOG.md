@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Rust: dead letters reach `dead_letter_events`; every write failed before
+- Rust: an outage longer than five redeliveries no longer drops events; an existing NATS consumer loses its delivery limit on start
+- Rust: a broker that is down at startup no longer leaves messaging off
+- Redpanda: a failed dead-letter write no longer skips the event
+- Go: the fraud consumer stops retrying an event whose transaction a restore removed
+
 ## [0.11.0] - 2027-01-01
 
 The ledger keeps its record straight: a retried or queued transfer applies once and a blocked zone holds its accounts. Run the new `V6` migration before starting the new backends.

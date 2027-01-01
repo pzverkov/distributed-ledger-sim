@@ -58,8 +58,9 @@ warning and is alertable.
 4. Each consumer claims the event in `inbox_events` (keyed `(consumer, event_id)`)
    in the same transaction as its side effect, so redelivery is idempotent.
 
-Delivery is at-least-once: handlers ack on success and leave a message for bounded
-redelivery on error, dropping a poison message (with a log) after `MAX_DELIVER`.
+Delivery is at-least-once: handlers ack on success and leave a message for
+redelivery on error. After `MAX_DELIVER` tries the Rust consumers write the event to
+`dead_letter_events`, and keep it on the broker until that write succeeds.
 Idempotency lives in the inbox table, not the broker, which is why the broker is
 swappable. See [ADR 0001](adr/0001-messaging-broker.md).
 
