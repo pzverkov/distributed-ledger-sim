@@ -77,16 +77,26 @@ func (c *FraudConsumer) handleMsg(ctx context.Context, msg *nats.Msg) error {
 		return nil
 	}
 
-	// inbox dedup
-	_, err := c.db.Exec(ctx, `INSERT INTO inbox_events(consumer,event_id) VALUES('fraud-v1',$1::uuid) ON CONFLICT DO NOTHING`, ev.EventID)
+	// The event and its incident commit together, so a redelivery finds both or neither.
+	tx, err := c.db.Begin(ctx)
+	if err != nil {
+		return err // retry => at-least-once
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	tag, err := tx.Exec(ctx, `INSERT INTO inbox_events(consumer,event_id) VALUES('fraud-v1',$1::uuid) ON CONFLICT DO NOTHING`, ev.EventID)
 	if err != nil {
 		c.log.Warn("inbox insert failed", "event_id", ev.EventID, "err", err.Error())
-		return err // retry => at-least-once
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		_ = msg.Ack()
+		return nil
 	}
 
 	// basic fraud rule: unusually large transfer triggers incident
 	if ev.AmountUnits >= 3600 { // 1 hour worth (in seconds)
-		_, err := c.db.Exec(ctx, `
+		_, err := tx.Exec(ctx, `
       INSERT INTO incidents(zone_id, related_txn_id, severity, title, details)
       VALUES($1, $2::uuid, 'WARN', 'Large time transfer', jsonb_build_object('amount_units',$3::bigint,'rule','large_transfer','checklist','[{"id":"confirm-amount","label":"Confirm the amount with the sender","done":false},{"id":"review-history","label":"Review recent transfers on both accounts","done":false},{"id":"decide","label":"Hold the account or clear the alert","done":false}]'::jsonb))
     `, ev.ZoneID, ev.TransactionID, ev.AmountUnits)
@@ -96,6 +106,9 @@ func (c *FraudConsumer) handleMsg(ctx context.Context, msg *nats.Msg) error {
 		}
 	}
 
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
 	_ = msg.Ack()
 	return nil
 }
