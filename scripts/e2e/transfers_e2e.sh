@@ -223,4 +223,9 @@ if [ -n "$(compose ps -q sim-go)" ]; then
   psql_q "INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload) VALUES('TRANSFER_POSTED','transaction','$orphan', jsonb_build_object('event_id','$orphan','schema_version',1,'transaction_id','$orphan','zone_id','$ZONE','amount_units',5000))" >/dev/null
   wait_for "sim-go gives up on an event whose transaction is gone" \
     "SELECT count(*) FROM inbox_events WHERE consumer='fraud-v1' AND event_id='$orphan'" 1
+
+  unread="00000000-0000-4000-a000-$(printf '%012d' $$)"
+  psql_q "INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload) VALUES('TRANSFER_POSTED','transaction','$unread', jsonb_build_object('event_id','$unread','schema_version',999))" >/dev/null
+  wait_for "sim-go dead-letters an event it cannot read" \
+    "SELECT count(*) FROM dead_letter_events WHERE consumer='fraud-v1' AND event_id='$unread'" 1
 fi
