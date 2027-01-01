@@ -207,4 +207,10 @@ if [ -n "$(compose ps -q sim-go)" ]; then
   later="$(large "$REQ_ID-go2")"
   wait_for "sim-go reads on past the repeat" "$(incidents "$later")" 1
   wait_for "sim-go raises no second incident for it" "$(incidents "$first")" 1
+
+  # A restore can remove a transaction while its event is still on the stream.
+  orphan="00000000-0000-4000-8000-$(printf '%012d' $$)"
+  psql_q "INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload) VALUES('TRANSFER_POSTED','transaction','$orphan', jsonb_build_object('event_id','$orphan','schema_version',1,'transaction_id','$orphan','zone_id','$ZONE','amount_units',5000))" >/dev/null
+  wait_for "sim-go gives up on an event whose transaction is gone" \
+    "SELECT count(*) FROM inbox_events WHERE consumer='fraud-v1' AND event_id='$orphan'" 1
 fi
