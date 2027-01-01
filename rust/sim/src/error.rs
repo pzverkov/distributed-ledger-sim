@@ -11,13 +11,15 @@ pub enum AppError {
     Internal(String),
     /// The database refuses the values themselves, so a retry cannot succeed. Answers like Internal.
     Rejected(String),
+    /// Another request inserted the same key first. Answers like Internal if a second try also loses.
+    Raced(String),
 }
 
 impl IntoResponse for AppError {
     fn into_response(self) -> axum::response::Response {
         // Internal details are logged server-side and never sent to the client,
         // so SQL/driver errors are not disclosed.
-        if let Self::Internal(detail) | Self::Rejected(detail) = &self {
+        if let Self::Internal(detail) | Self::Rejected(detail) | Self::Raced(detail) = &self {
             tracing::error!(error = %detail, "internal error");
         }
         let (status, code, message) = match self {
@@ -26,7 +28,7 @@ impl IntoResponse for AppError {
             Self::NotFound(m) => (StatusCode::NOT_FOUND, "not_found", m),
             Self::Conflict(m) => (StatusCode::CONFLICT, "conflict", m),
             Self::Unavailable(m) => (StatusCode::SERVICE_UNAVAILABLE, "unavailable", m),
-            Self::Internal(_) | Self::Rejected(_) => (
+            Self::Internal(_) | Self::Rejected(_) | Self::Raced(_) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal",
                 "internal error".to_string(),
@@ -52,6 +54,7 @@ impl From<tokio_postgres::Error> for AppError {
             {
                 Self::Rejected(e.to_string())
             }
+            Some(c) if c.code() == "23505" => Self::Raced(e.to_string()),
             _ => Self::Internal(e.to_string()),
         }
     }

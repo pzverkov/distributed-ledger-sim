@@ -43,6 +43,17 @@ pub async fn create_transfer(
     State(st): State<AppState>,
     Json(req): Json<CreateTransferRequest>,
 ) -> Result<axum::response::Response, AppError> {
+    match submit(&st, &req).await {
+        // The winner has committed by now, so a second pass finds its row and answers like it.
+        Err(AppError::Raced(_)) => submit(&st, &req).await,
+        answer => answer,
+    }
+}
+
+async fn submit(
+    st: &AppState,
+    req: &CreateTransferRequest,
+) -> Result<axum::response::Response, AppError> {
     if req.amount_units <= 0
         || req.request_id.is_empty()
         || req.zone_id.is_empty()
@@ -56,7 +67,7 @@ pub async fn create_transfer(
     if req.amount_units > MAX_AMOUNT_UNITS {
         return Err(AppError::BadRequest("amount_units over the maximum".into()));
     }
-    let hash = payload_hash(&req)?;
+    let hash = payload_hash(req)?;
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
 
@@ -105,7 +116,7 @@ pub async fn create_transfer(
         return Ok(Json(TransferResponse {
             status: "APPLIED".into(),
             transaction_id: r.get(0),
-            request_id: req.request_id,
+            request_id: req.request_id.clone(),
             created_at: fmt_rfc3339(created_at),
         })
         .into_response());
@@ -114,7 +125,7 @@ pub async fn create_transfer(
     // idempotency check (spooled_transfers table)
     let existing_spool = tx
         .query_opt(
-            "SELECT id::text, payload_hash FROM spooled_transfers WHERE request_id=$1",
+            "SELECT id::text, payload_hash, status FROM spooled_transfers WHERE request_id=$1",
             &[&req.request_id],
         )
         .await?;
@@ -125,13 +136,18 @@ pub async fn create_transfer(
                 "idempotency conflict: same request_id, different payload".into(),
             ));
         }
+        if r.get::<_, String>(2) == "FAILED" {
+            return Err(AppError::Conflict(
+                "spooled transfer failed; send it again with a new request_id".into(),
+            ));
+        }
         tx.commit().await?;
         return Ok((
             StatusCode::ACCEPTED,
             Json(SpooledResponse {
                 status: "SPOOLED".into(),
                 spool_id: r.get(0),
-                request_id: req.request_id,
+                request_id: req.request_id.clone(),
             }),
         )
             .into_response());
@@ -176,7 +192,7 @@ pub async fn create_transfer(
                 Json(SpooledResponse {
                     status: "SPOOLED".into(),
                     spool_id,
-                    request_id: req.request_id,
+                    request_id: req.request_id.clone(),
                 }),
             )
                 .into_response());
@@ -210,7 +226,7 @@ pub async fn create_transfer(
     Ok(Json(TransferResponse {
         status: "APPLIED".into(),
         transaction_id: txn_id,
-        request_id: req.request_id,
+        request_id: req.request_id.clone(),
         created_at: fmt_rfc3339(created_at),
     })
     .into_response())
