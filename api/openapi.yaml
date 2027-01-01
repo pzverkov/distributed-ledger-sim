@@ -425,7 +425,7 @@ paths:
   /v1/sim/restore:
     post:
       summary: Restore snapshot (admin)
-      description: Replaces the ledger and keeps the audit log. A retry of a request from before the restore answers 409.
+      description: Replaces the ledger and keeps the audit log. A retry of a request from before the restore answers 409. Request IDs stay in this database, so a restore into another one does not know them.
       security:
         - AdminKey: []
       requestBody:
