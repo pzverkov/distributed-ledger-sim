@@ -182,9 +182,19 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 		if existingSpoolHash != in.PayloadHash {
 			return nil, nil, ErrIdempotencyConflict
 		}
-		// Applied, with no transaction on record: a restore came in between.
 		if existingSpoolStatus == "APPLIED" {
-			return nil, nil, ErrRetired
+			// A replay may have committed since the lookup above, so look again.
+			// With still no transaction on record, a restore came in between.
+			err = tx.QueryRow(ctx, `SELECT id::text,created_at FROM transactions WHERE request_id=$1`, in.RequestID).
+				Scan(&existingID, &createdAt)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil, nil, ErrRetired
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+			_ = tx.Commit(ctx)
+			return &Transaction{ID: existingID, RequestID: in.RequestID, CreatedAt: createdAt}, nil, nil
 		}
 		if existingSpoolStatus == "FAILED" {
 			return nil, nil, ErrSpoolFailed

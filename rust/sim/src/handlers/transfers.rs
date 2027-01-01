@@ -113,8 +113,18 @@ async fn submit(
                 "idempotency conflict: same request_id, different payload".into(),
             ));
         }
-        // Applied, with no transaction on record: a restore came in between.
         if r.get::<_, String>(2) == "APPLIED" {
+            // A replay may have committed since the lookup above, so look again.
+            // With still no transaction on record, a restore came in between.
+            let applied = tx
+                .query_opt(
+                    "SELECT 1 FROM transactions WHERE request_id=$1",
+                    &[&req.request_id],
+                )
+                .await?;
+            if applied.is_some() {
+                return Err(AppError::Raced("a replay applied it mid-lookup".into()));
+            }
             return Err(AppError::Conflict(
                 "request_id was used before a restore and was not applied again; check the balance before sending it with a new request_id".into(),
             ));
