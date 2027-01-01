@@ -154,6 +154,9 @@ jobs:
         run: |
           BASE_URL=http://localhost:8081 bash scripts/e2e/incident_actions.sh
           BASE_URL=http://localhost:8080 bash scripts/e2e/incident_actions.sh
+      - name: Ledger record keeping
+        run: bash scripts/e2e/ledger_integrity_e2e.sh
+
       - name: Public write limits
         run: bash scripts/e2e/public_limits_e2e.sh
       - name: Dump backend logs on failure

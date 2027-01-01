@@ -181,8 +181,7 @@ func (l *Ledger) ReplaySpool(ctx context.Context, zoneID string, limit int, acto
 		meta := map[string]any{}
 		_ = json.Unmarshal(s.Meta, &meta)
 
-		// Apply bypassing gating; idempotency still enforced.
-		_, err := l.ApplyTransferBypass(ctx, CreateTransferInput{
+		ok, err := l.applySpooled(ctx, s.ID, CreateTransferInput{
 			RequestID:   s.Req,
 			PayloadHash: s.Hash,
 			FromAccount: s.From,
@@ -191,15 +190,18 @@ func (l *Ledger) ReplaySpool(ctx context.Context, zoneID string, limit int, acto
 			ZoneID:      s.Zone,
 			Metadata:    meta,
 		})
-
 		if err == nil {
-			res.Applied++
-			_, _ = l.db.Exec(ctx, `UPDATE spooled_transfers SET status='APPLIED', updated_at=now(), applied_at=now(), fail_reason=NULL WHERE id=$1::uuid`, s.ID)
+			if ok {
+				res.Applied++
+			}
 			continue
 		}
 
 		res.Failed++
-		_, _ = l.db.Exec(ctx, `UPDATE spooled_transfers SET status='FAILED', updated_at=now(), fail_reason=$2 WHERE id=$1::uuid`, s.ID, err.Error())
+		// Only a conflicting request_id can never succeed. Anything else stays PENDING for the next replay.
+		if IsIdempotencyConflict(err) {
+			_, _ = l.db.Exec(ctx, `UPDATE spooled_transfers SET status='FAILED', updated_at=now(), fail_reason=$2 WHERE id=$1::uuid AND status='PENDING'`, s.ID, err.Error())
+		}
 	}
 
 	// Audit summary

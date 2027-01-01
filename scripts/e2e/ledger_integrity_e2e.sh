@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Checks the ledger's record keeping against both backends:
+#   - two replays at once apply each spooled transfer once and leave it APPLIED
+#   - a database error during replay leaves the transfer PENDING, and the next replay applies it
+set -euo pipefail
+
+COMPOSE_FILE="${COMPOSE_FILE:-ci/docker-compose.test.yml}"
+ZONE="zone-eu"
+KEY="test-admin-key"
+RUN="li-$(date +%s)-$$"
+
+sql() { docker compose -f "$COMPOSE_FILE" exec -T postgres psql -U postgres -d timeledger -tAqc "$1" | tr -d '\r'; }
+
+api() { # <port> <path> <json>
+  curl -s -X POST "http://localhost:$1$2" -H 'Content-Type: application/json' -H "X-Admin-Key: $KEY" --data-binary "$3"
+}
+
+transfer() { # <port> <request_id> <from> <to> <amount> [zone]
+  api "$1" /v1/transfers "{\"request_id\":\"$2\",\"from_account\":\"$3\",\"to_account\":\"$4\",\"amount_units\":$5,\"zone_id\":\"${6:-$ZONE}\",\"metadata\":{}}"
+}
+
+block() { # <port> <true|false>
+  api "$1" "/v1/zones/$ZONE/controls" "{\"writes_blocked\":$2,\"spool_enabled\":true,\"reason\":\"e2e\"}" >/dev/null
+}
+
+replay() { api "$1" "/v1/zones/$ZONE/spool/replay" '{"limit":100,"reason":"e2e"}'; }
+
+spooled() { # <request_id prefix>
+  sql "SELECT coalesce(string_agg(status || '=' || n, ' ' ORDER BY status), '') FROM (SELECT status, count(*) n FROM spooled_transfers WHERE request_id LIKE '$1%' GROUP BY status) s"
+}
+
+balance() { sql "SELECT coalesce(sum(balance_units), 0) FROM balances WHERE account_id='$1'"; }
+
+expect() { # <description> <got> <want>
+  [ "$2" = "$3" ] || { echo "FAIL: $1 - got '$2', want '$3'" >&2; exit 1; }
+  echo "ok: $1 ($2)"
+}
+
+cleanup() {
+  sql "DROP TRIGGER IF EXISTS e2e_fail ON transactions; DROP FUNCTION IF EXISTS e2e_fail()" >/dev/null 2>&1 || true
+  block 8080 false || true
+}
+trap cleanup EXIT
+
+for pair in sim-go:8080 sim-rust:8081; do
+  svc="${pair%:*}" port="${pair#*:}" id="$RUN-${pair%:*}"
+
+  block "$port" true
+  for i in $(seq 1 100); do transfer "$port" "$id-r$i" "$id-a" "$id-b" 1 >/dev/null; done
+  block "$port" false
+  replay "$port" >/dev/null & replay "$port" >/dev/null & wait
+  expect "$svc marks concurrently replayed transfers applied" "$(spooled "$id-r")" "APPLIED=100"
+  expect "$svc applies each of them once" "$(balance "$id-b")" 100
+
+  block "$port" true
+  transfer "$port" "$id-t" "$id-c" "$id-d" 7 >/dev/null
+  block "$port" false
+  sql "CREATE OR REPLACE FUNCTION e2e_fail() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.request_id = ''$id-t'' THEN RAISE EXCEPTION ''injected'' USING ERRCODE = ''40001''; END IF; RETURN NEW; END'; CREATE TRIGGER e2e_fail BEFORE INSERT ON transactions FOR EACH ROW EXECUTE FUNCTION e2e_fail()" >/dev/null
+  replay "$port" >/dev/null
+  expect "$svc keeps a transfer pending after a database error" "$(spooled "$id-t")" "PENDING=1"
+  sql "DROP TRIGGER e2e_fail ON transactions" >/dev/null
+  replay "$port" >/dev/null
+  expect "$svc applies it on the next replay" "$(spooled "$id-t") $(balance "$id-d")" "APPLIED=1 7"
+done
