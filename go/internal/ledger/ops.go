@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type ZoneControls struct {
@@ -117,6 +119,13 @@ func (l *Ledger) GetSpoolStats(ctx context.Context, zoneID string) (*SpoolStats,
 	return &SpoolStats{ZoneID: zoneID, Pending: p, Applied: a, Failed: f}, nil
 }
 
+// isRejected reports that the database refuses the values themselves, so a retry cannot succeed.
+// SQLSTATE 22 is a data error, 23 a constraint; 23505 is a race that a retry settles.
+func isRejected(err error) bool {
+	var pg *pgconn.PgError
+	return errors.As(err, &pg) && (strings.HasPrefix(pg.Code, "22") || strings.HasPrefix(pg.Code, "23")) && pg.Code != "23505"
+}
+
 type ReplayResult struct {
 	ZoneID  string `json:"zone_id"`
 	Applied int    `json:"applied"`
@@ -198,8 +207,8 @@ func (l *Ledger) ReplaySpool(ctx context.Context, zoneID string, limit int, acto
 		}
 
 		res.Failed++
-		// Only a conflicting request_id can never succeed. Anything else stays PENDING for the next replay.
-		if IsIdempotencyConflict(err) {
+		// These can never succeed. Anything else stays PENDING for the next replay.
+		if IsIdempotencyConflict(err) || isRejected(err) {
 			_, _ = l.db.Exec(ctx, `UPDATE spooled_transfers SET status='FAILED', updated_at=now(), fail_reason=$2 WHERE id=$1::uuid AND status='PENDING'`, s.ID, err.Error())
 		}
 	}
