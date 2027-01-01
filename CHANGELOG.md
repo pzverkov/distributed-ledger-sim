@@ -7,12 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2027-01-01
+
+The ledger keeps its record straight: a retried or queued transfer applies once and a blocked zone holds its accounts. Run the new `V6` migration before starting the new backends.
+
 ### Upgrade notes
+- Stop the old backends, run the `V6` migration, then start the new ones; old backends skip the new checks
+- A snapshot holds no request IDs, so a restore into another database does not refuse earlier retries
 - A transfer over 1000000000000 units now answers 400
 - A retry of a request made before a restore answers 409; check the balance before sending it with a new `request_id`
 - A blocked, throttled or down zone now holds debits of its accounts through any zone; credits still arrive
 - A restore keeps the audit log and only fills an empty one from the snapshot
-- Run the new `V6` migration before starting the new backends
+- The Go backend answers 415 to a body that is not `application/json`, as the Rust backend does
 
 ### Fixed
 - Go: amounts past 2^53 no longer hash alike, and a restore keeps large balances exact
@@ -23,7 +29,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Naming another zone no longer gets a debit past a blocked zone
 - A client retry after a restore no longer applies the transfer twice, also when the transfer committed during the restore
 - A restore records itself in the audit log
+- A snapshot taken during a restore waits for it instead of coming back empty
+- A retry of a replayed transfer from before a restore answers 409 instead of `SPOOLED`
 - A snapshot reads the ledger at one instant and refuses to drop pending transfers
+- A restore no longer deadlocks with a consumer writing an incident
+- A redelivered event raises one incident in the Go backend
+- Both backends drain on SIGTERM
+- The console sends a manual transfer once and refuses amounts the backends refuse
+- A browser may send `X-Actor`
+
+### Changed
+- The dev compose file passes deployment settings through from the host
+- Base images: Rust 1.101, newer Go 1.27
 
 ## [0.10.0] - 2026-12-22
 

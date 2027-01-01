@@ -35,7 +35,7 @@
   actions, and snapshot/restore require `X-Admin-Key`; the audit actor is derived
   from the authenticated `X-Actor` header, not a client-supplied body field, so the
   audit trail cannot be forged on an unauthenticated request
-- **Structured logs** with redaction hooks (do not log full metadata by default)
+- **Structured logs** that leave out transfer metadata
 - **Observability**: metrics + traces for anomaly detection
 
 ## PII handling (call-out)

@@ -31,6 +31,8 @@ This is a demo, not a hardened production deployment. Known posture:
   rate-limit at the gateway.
 - Operator endpoints (zone controls, snapshot/restore) require the `ADMIN_KEY`
   header.
+- Transfers and reads need no authentication: anyone who reaches the API can move
+  units between any two accounts and read balances and transactions.
 - Internal error details are logged server-side and never returned to API clients.
 
 Automated scanning runs in CI: CodeQL, `govulncheck` (Go), `cargo audit` (Rust),
