@@ -120,16 +120,12 @@ func (c *FraudConsumer) handleMsg(ctx context.Context, msg *nats.Msg) error {
 
 // deadLetter records an unreadable event, then acks it. A failed write leaves it on the stream.
 func (c *FraudConsumer) deadLetter(ctx context.Context, msg *nats.Msg, eventID, reason string) error {
-	payload := msg.Data
-	if !json.Valid(payload) {
-		payload, _ = json.Marshal(map[string]string{"raw": string(msg.Data)})
-	}
 	delivered := uint64(1)
 	if meta, err := msg.Metadata(); err == nil {
 		delivered = meta.NumDelivered
 	}
 	_, err := c.db.Exec(ctx, `INSERT INTO dead_letter_events(consumer,event_id,payload,error,delivered) VALUES('fraud-v1',NULLIF($1,''),$2,$3,$4)`,
-		eventID, string(payload), reason, int32(min(delivered, math.MaxInt32)))
+		eventID, storable(msg.Data), reason, int32(min(delivered, math.MaxInt32)))
 	if err != nil {
 		c.log.Warn("dead-letter write failed", "event_id", eventID, "err", err.Error())
 		return err
@@ -137,4 +133,13 @@ func (c *FraudConsumer) deadLetter(ctx context.Context, msg *nats.Msg, eventID, 
 	c.log.Warn("event dead-lettered", "event_id", eventID, "reason", reason)
 	_ = msg.Ack()
 	return nil
+}
+
+// storable renders a body for the jsonb column.
+func storable(data []byte) string {
+	if json.Valid(data) {
+		return string(data)
+	}
+	b, _ := json.Marshal(map[string]string{"raw": string(data)})
+	return string(b)
 }
