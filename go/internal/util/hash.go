@@ -16,7 +16,10 @@ func HashCanonicalJSON(v any) (string, error) {
 		return "", err
 	}
 	var x any
-	if err := json.Unmarshal(raw, &x); err != nil {
+	// UseNumber keeps integers exact; as float64, values past 2^53 collide.
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&x); err != nil {
 		return "", err
 	}
 	canon := canonicalize(x)

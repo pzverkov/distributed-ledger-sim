@@ -551,6 +551,18 @@ func checkSnapshot(snap map[string]any) error {
 	return nil
 }
 
+// intOf reads a snapshot integer, exactly when the decoder kept it as a json.Number.
+func intOf(v any) int64 {
+	switch n := v.(type) {
+	case json.Number:
+		i, _ := n.Int64()
+		return i
+	case float64:
+		return int64(n)
+	}
+	return 0
+}
+
 func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 	if err := checkSnapshot(snap); err != nil {
 		return err
@@ -594,8 +606,7 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 				continue
 			}
 			wb, _ := m["writes_blocked"].(bool)
-			thrF, _ := m["cross_zone_throttle"].(float64)
-			thr := int(thrF)
+			thr := int(intOf(m["cross_zone_throttle"]))
 			sp, _ := m["spool_enabled"].(bool)
 			_, _ = tx.Exec(ctx, `
         INSERT INTO zone_controls(zone_id,writes_blocked,cross_zone_throttle,spool_enabled,updated_at)
@@ -626,8 +637,7 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 			}
 			_, _ = tx.Exec(ctx, `INSERT INTO accounts(id, zone_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, id, zid)
 
-			balF, _ := m["balance_units"].(float64)
-			bal := int64(balF)
+			bal := intOf(m["balance_units"])
 			_, _ = tx.Exec(ctx, `INSERT INTO balances(account_id,balance_units,updated_at) VALUES($1,$2,now()) ON CONFLICT (account_id) DO UPDATE SET balance_units=EXCLUDED.balance_units, updated_at=now()`, id, bal)
 		}
 	}
@@ -675,8 +685,7 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any) error {
 			from, _ := m["from_account"].(string)
 			to, _ := m["to_account"].(string)
 			zid, _ := m["zone_id"].(string)
-			amtF, _ := m["amount_units"].(float64)
-			amt := int64(amtF)
+			amt := intOf(m["amount_units"])
 			st, _ := m["status"].(string)
 			if st == "" {
 				st = "PENDING"

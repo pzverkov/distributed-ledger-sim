@@ -47,3 +47,18 @@ func TestHashCanonicalJSON_EmptyMap(t *testing.T) {
 		t.Fatal("expected non-empty hash for empty map")
 	}
 }
+
+// float64 cannot tell these two apart, so they once hashed the same.
+func TestHashCanonicalJSONKeepsLargeIntegersApart(t *testing.T) {
+	a, err := HashCanonicalJSON(map[string]any{"amount_units": int64(9007199254740992)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := HashCanonicalJSON(map[string]any{"amount_units": int64(9007199254740993)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a == b {
+		t.Fatal("different amounts hash the same")
+	}
+}

@@ -126,6 +126,9 @@ type TransferSpooledResponse struct {
 	RequestID string `json:"request_id"`
 }
 
+// maxAmountUnits bounds one transfer, so no caller can fill a balance column.
+const maxAmountUnits = 1_000_000_000_000
+
 func (a *API) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 	var req CreateTransferRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -139,6 +142,10 @@ func (a *API) handleCreateTransfer(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.RequestID == "" || req.FromAccount == "" || req.ToAccount == "" || req.ZoneID == "" || req.AmountUnits <= 0 {
 		http.Error(w, "missing/invalid fields", 400)
+		return
+	}
+	if req.AmountUnits > maxAmountUnits {
+		http.Error(w, "amount_units over the maximum", 400)
 		return
 	}
 	if req.Metadata == nil {
@@ -425,7 +432,9 @@ func (a *API) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) handleRestore(w http.ResponseWriter, r *http.Request) {
 	var snap map[string]any
-	if err := json.NewDecoder(r.Body).Decode(&snap); err != nil {
+	dec := json.NewDecoder(r.Body)
+	dec.UseNumber() // balances past 2^53 must survive the round trip
+	if err := dec.Decode(&snap); err != nil {
 		http.Error(w, "bad json", 400)
 		return
 	}

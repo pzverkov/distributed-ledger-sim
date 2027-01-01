@@ -6,6 +6,9 @@ use std::time::Duration;
 /// `THROTTLE_MAX_PCT` means no throttling (all requests pass); `0` blocks all.
 pub const THROTTLE_MAX_PCT: i32 = 100;
 
+/// Bounds one transfer, so no caller can fill a balance column.
+pub const MAX_AMOUNT_UNITS: i64 = 1_000_000_000_000;
+
 /// Maximum wall-clock for an HTTP request before it is cut with 408.
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 

@@ -3,6 +3,8 @@
 #   - two replays at once apply each spooled transfer once and leave it APPLIED
 #   - a database error during replay leaves the transfer PENDING, and the next replay applies it
 #   - a transfer that can never apply is marked FAILED, so it does not hold up the queue
+#   - a transfer over the per-transfer maximum is refused
+#   - a balance past 2^53 comes back from a snapshot unchanged
 set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-ci/docker-compose.test.yml}"
@@ -18,6 +20,11 @@ api() { # <port> <path> <json>
 
 transfer() { # <port> <request_id> <from> <to> <amount> [zone]
   api "$1" /v1/transfers "{\"request_id\":\"$2\",\"from_account\":\"$3\",\"to_account\":\"$4\",\"amount_units\":$5,\"zone_id\":\"${6:-$ZONE}\",\"metadata\":{}}"
+}
+
+status() { # <port> <request_id> <from> <to> <amount>
+  curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$1/v1/transfers" -H 'Content-Type: application/json' \
+    --data-binary "{\"request_id\":\"$2\",\"from_account\":\"$3\",\"to_account\":\"$4\",\"amount_units\":$5,\"zone_id\":\"$ZONE\",\"metadata\":{}}"
 }
 
 block() { # <port> <true|false>
@@ -71,4 +78,14 @@ for pair in sim-go:8080 sim-rust:8081; do
   replay "$port" >/dev/null
   expect "$svc fails a transfer that cannot apply" "$(spooled "$id-o")" "FAILED=1"
   sql "UPDATE balances SET balance_units = 0 WHERE account_id='$id-f'" >/dev/null
+
+  expect "$svc accepts the largest transfer" "$(status "$port" "$id-max" "$id-g" "$id-h" 1000000000000)" 200
+  expect "$svc refuses a larger one" "$(status "$port" "$id-over" "$id-g" "$id-h" 1000000000001)" 400
+
+  sql "UPDATE balances SET balance_units = 9007199254740993 WHERE account_id='$id-h'; UPDATE balances SET balance_units = -9007199254740993 WHERE account_id='$id-g'" >/dev/null
+  snap="$(mktemp)"
+  api "$port" /v1/sim/snapshot '{}' >"$snap"
+  api "$port" /v1/sim/restore "@$snap" >/dev/null
+  rm -f "$snap"
+  expect "$svc restores a large balance exactly" "$(balance "$id-h")" 9007199254740993
 done
