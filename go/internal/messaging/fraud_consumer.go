@@ -3,11 +3,13 @@ package messaging
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"log/slog"
+	"math"
 )
 
 type FraudConsumer struct {
@@ -57,8 +59,7 @@ func (c *FraudConsumer) Run(ctx context.Context) {
 func (c *FraudConsumer) handleMsg(ctx context.Context, msg *nats.Msg) error {
 	var ev transferPosted
 	if err := json.Unmarshal(msg.Data, &ev); err != nil {
-		_ = msg.Ack()
-		return nil
+		return c.deadLetter(ctx, msg, msg.Header.Get("Nats-Msg-Id"), err.Error())
 	}
 	if ev.EventID == "" {
 		// fallback: JetStream msg id header
@@ -70,11 +71,9 @@ func (c *FraudConsumer) handleMsg(ctx context.Context, msg *nats.Msg) error {
 	}
 
 	// Reject an unsupported schema version (0 means absent => treat as current).
-	// No DLQ on this consumer, so ack to skip rather than redeliver forever.
+	// Retrying cannot help, so it goes straight to the dead-letter table.
 	if ev.SchemaVersion != 0 && ev.SchemaVersion != EventSchemaVersion {
-		c.log.Warn("unsupported event schema_version, skipping", "event_id", ev.EventID, "schema_version", ev.SchemaVersion)
-		_ = msg.Ack()
-		return nil
+		return c.deadLetter(ctx, msg, ev.EventID, fmt.Sprintf("unsupported event schema_version %d", ev.SchemaVersion))
 	}
 
 	// The event and its incident commit together, so a redelivery finds both or neither.
@@ -115,6 +114,27 @@ func (c *FraudConsumer) handleMsg(ctx context.Context, msg *nats.Msg) error {
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
+	_ = msg.Ack()
+	return nil
+}
+
+// deadLetter records an unreadable event, then acks it. A failed write leaves it on the stream.
+func (c *FraudConsumer) deadLetter(ctx context.Context, msg *nats.Msg, eventID, reason string) error {
+	payload := msg.Data
+	if !json.Valid(payload) {
+		payload, _ = json.Marshal(map[string]string{"raw": string(msg.Data)})
+	}
+	delivered := uint64(1)
+	if meta, err := msg.Metadata(); err == nil {
+		delivered = meta.NumDelivered
+	}
+	_, err := c.db.Exec(ctx, `INSERT INTO dead_letter_events(consumer,event_id,payload,error,delivered) VALUES('fraud-v1',NULLIF($1,''),$2,$3,$4)`,
+		eventID, string(payload), reason, int32(min(delivered, math.MaxInt32)))
+	if err != nil {
+		c.log.Warn("dead-letter write failed", "event_id", eventID, "err", err.Error())
+		return err
+	}
+	c.log.Warn("event dead-lettered", "event_id", eventID, "reason", reason)
 	_ = msg.Ack()
 	return nil
 }
