@@ -270,6 +270,8 @@ impl DeadLetterStore for PgStore {
         // Store the body as JSONB; fall back to a wrapper if it is not valid JSON.
         let body: serde_json::Value = serde_json::from_slice(payload)
             .unwrap_or_else(|_| serde_json::json!({ "raw": String::from_utf8_lossy(payload) }));
+        // The column is INT, and redeliveries run on for as long as a write keeps failing.
+        let delivered = i32::try_from(delivered).unwrap_or(i32::MAX);
         let client = self.db.get().await?;
         client
             .execute(
