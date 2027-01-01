@@ -157,14 +157,17 @@ rm -f "$body"
 
 echo "e2e PASSED"
 
-# An outage longer than a few redeliveries must not lose an event. sim-go is off so sim-rust is the one checked.
+# An outage longer than a few redeliveries must not lose an event. Analytics is checked because only
+# sim-rust creates that consumer; sim-go is off so the fraud one is not its doing either.
 docker compose -f "$COMPOSE_FILE" stop sim-go >/dev/null 2>&1
-psql_q "CREATE OR REPLACE FUNCTION e2e_down() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''injected outage''; END'; CREATE TRIGGER e2e_down BEFORE INSERT ON incidents FOR EACH ROW EXECUTE FUNCTION e2e_down(); CREATE TRIGGER e2e_down BEFORE INSERT ON dead_letter_events FOR EACH ROW EXECUTE FUNCTION e2e_down()" >/dev/null
-OUTAGE_TXN="$(curl -fsS -X POST "$BASE_URL/v1/transfers" -H 'Content-Type: application/json' -d "{\"request_id\":\"$REQ_ID-outage\",\"from_account\":\"a\",\"to_account\":\"b\",\"amount_units\":5000,\"zone_id\":\"$ZONE\",\"metadata\":{}}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["transaction_id"])')"
+counted() { psql_q "SELECT coalesce(sum(event_count),0) FROM zone_event_stats WHERE zone_id='zone-sa'"; }
+BEFORE="$(counted)"
+psql_q "CREATE OR REPLACE FUNCTION e2e_down() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''injected outage''; END'; CREATE TRIGGER e2e_down BEFORE INSERT OR UPDATE ON zone_event_stats FOR EACH ROW EXECUTE FUNCTION e2e_down(); CREATE TRIGGER e2e_down BEFORE INSERT ON dead_letter_events FOR EACH ROW EXECUTE FUNCTION e2e_down()" >/dev/null
+curl -fsS -X POST "$BASE_URL/v1/transfers" -H 'Content-Type: application/json' -d "{\"request_id\":\"$REQ_ID-outage\",\"from_account\":\"a\",\"to_account\":\"b\",\"amount_units\":1,\"zone_id\":\"zone-sa\",\"metadata\":{}}" >/dev/null
 sleep 15
-psql_q "DROP TRIGGER e2e_down ON incidents; DROP TRIGGER e2e_down ON dead_letter_events; DROP FUNCTION e2e_down()" >/dev/null
-wait_for "the incident arrives once the database recovers" \
-  "SELECT count(*) FROM incidents WHERE related_txn_id='$OUTAGE_TXN'::uuid" 1
+psql_q "DROP TRIGGER e2e_down ON zone_event_stats; DROP TRIGGER e2e_down ON dead_letter_events; DROP FUNCTION e2e_down()" >/dev/null
+wait_for "the event is counted once the database recovers" \
+  "SELECT coalesce(sum(event_count),0) FROM zone_event_stats WHERE zone_id='zone-sa'" "$((BEFORE + 1))"
 docker compose -f "$COMPOSE_FILE" start sim-go >/dev/null 2>&1
 
 # The Go fraud consumer raises one incident per event, however often the event arrives.
