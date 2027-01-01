@@ -122,6 +122,14 @@ pub async fn snapshot(
         .read_only(true)
         .start()
         .await?;
+    // Wait out a restore before the first read: a truncate looks empty to an older snapshot.
+    // The order is the one a restore locks in.
+    client
+        .execute(
+            "LOCK TABLE zone_controls, incidents, spooled_transfers, accounts, balances IN ACCESS SHARE MODE",
+            &[],
+        )
+        .await?;
 
     let mut snap = json!({
         "version": "v2",
