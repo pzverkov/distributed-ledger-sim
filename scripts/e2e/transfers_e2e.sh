@@ -197,7 +197,7 @@ wait_for "sim-go picks up a broker that started late" \
   "SELECT count(*) FROM incidents WHERE related_txn_id='$GO_TXN'::uuid" 1
 docker compose -f "$COMPOSE_FILE" start sim-rust >/dev/null 2>&1
 
-, however often the event arrives.
+# The Go fraud consumer raises one incident per event, however often the event arrives.
 # Both backends share the consumer, so sim-rust is off while sim-go is checked.
 compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
 if [ -n "$(compose ps -q sim-go)" ]; then
