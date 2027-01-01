@@ -31,9 +31,9 @@ Transactional outbox pipeline, broker-agnostic behind a trait seam:
 ### Delivery guarantees
 
 At-least-once. Handler `Ok` acks (NATS) / commits offset (Kafka); handler `Err`
-leaves the message for redelivery, bounded by `max_deliver` (NATS) / a retry
-budget (Kafka). On exhaustion the message is dropped with a logged warning, never
-silently. Idempotency comes from the inbox table, not the broker (NATS has
+leaves the message for redelivery. After `MAX_DELIVER` tries the Rust consumers write
+it to `dead_letter_events`, and keep it on the broker until that write succeeds.
+Idempotency comes from the inbox table, not the broker (NATS has
 `Nats-Msg-Id`; Kafka does not).
 
 ### Testing

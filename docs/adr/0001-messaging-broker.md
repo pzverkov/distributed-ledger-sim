@@ -55,8 +55,8 @@ To keep the choice from being a one-way door, the broker sits behind a seam:
   its side effect commit in one transaction. This is exactly why the pattern
   ports cleanly across brokers.
 - **Failure is never silent.** A handler error leaves the message un-acked for
-  redelivery, bounded by `max_deliver` (NATS) / a retry budget (Kafka); on
-  exhaustion the message is dropped with a logged warning.
+  redelivery. After `MAX_DELIVER` tries the Rust consumers write the event to
+  `dead_letter_events`, and keep it on the broker until that write succeeds.
 
 ## When to revisit
 
