@@ -26,6 +26,32 @@ services:
       - ../db/migrations:/flyway/sql
     command: ["-url=jdbc:postgresql://postgres:5432/timeledger", "-user=postgres", "-password=postgres", "migrate"]
 
+  # Only the Redpanda job starts these two.
+  redpanda:
+    image: redpandadata/redpanda:v26.2.2
+    profiles: ["redpanda"]
+    command: [redpanda, start, --smp=1, --memory=1G, --reserve-memory=0M, --overprovisioned, --node-id=0, --check=false, "--kafka-addr=PLAINTEXT://0.0.0.0:9092", "--advertise-kafka-addr=PLAINTEXT://redpanda:9092"]
+
+  sim-rust-redpanda:
+    image: ci-sim-rust-redpanda:test
+    profiles: ["redpanda"]
+    build:
+      context: ../rust/sim
+      dockerfile: Dockerfile
+      args:
+        REDPANDA: "1"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      - PORT=8081
+      - DATABASE_URL=postgres://postgres:postgres@postgres:5432/timeledger
+      - EVENT_BROKER=redpanda
+      - REDPANDA_BROKERS=redpanda:9092
+      - ADMIN_KEY=test-admin-key
+    ports:
+      - "8082:8081"
+
   sim-go:
     image: ci-sim-go:test
     build:

@@ -116,7 +116,7 @@ services:
 
   # Kafka-API alternative, off by default. Run with: docker compose --profile redpanda up
   redpanda:
-    image: redpandadata/redpanda:v24.3.1
+    image: redpandadata/redpanda:v26.2.2
     profiles: ["redpanda"]
     command:
       - redpanda
