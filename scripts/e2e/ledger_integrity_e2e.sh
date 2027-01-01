@@ -121,14 +121,16 @@ for pair in sim-go:8080 sim-rust:8081; do
   # Hold a transfer open, restore underneath it, then let it commit.
   snap="$(mktemp)"
   api "$port" /v1/sim/snapshot '{}' >"$snap"
-  sql "BEGIN; INSERT INTO transactions(request_id,payload_hash,from_account,to_account,amount_units,zone_id) VALUES('$id-late','x','a','b',1,'$ZONE'); SELECT pg_sleep(4); COMMIT" >/dev/null &
+  # The incident first, as the fraud consumer holds that table while it reaches for transactions.
+  sql "BEGIN; INSERT INTO incidents(zone_id,severity,title,details) VALUES('$ZONE','INFO','$id-late','{}'); SELECT pg_sleep(4); INSERT INTO transactions(request_id,payload_hash,from_account,to_account,amount_units,zone_id) VALUES('$id-late','x','a','b',1,'$ZONE'); COMMIT" >/dev/null &
   for _ in $(seq 1 50); do
     [ "$(sql "SELECT count(*) FROM pg_stat_activity WHERE query LIKE 'BEGIN%$id-late%' AND wait_event = 'PgSleep'")" = 1 ] && break
     sleep 0.1
   done
-  api "$port" /v1/sim/restore "@$snap" >/dev/null
+  restored="$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$port/v1/sim/restore" -H 'Content-Type: application/json' -H "X-Admin-Key: $KEY" --data-binary "@$snap")"
   wait
   rm -f "$snap"
+  expect "$svc restores while writers are mid-transaction" "$restored" 200
   expect "$svc remembers a transfer that commits during a restore" "$(sql "SELECT count(*) FROM retired_requests WHERE request_id='$id-late'")" 1
 
   sql "INSERT INTO spooled_transfers(request_id,payload_hash,from_account,to_account,amount_units,zone_id,fail_reason) SELECT '$id-bulk' || i, 'x', 'a', 'b', 1, '$ZONE', 'e2e' FROM generate_series(1, 5001) i" >/dev/null
