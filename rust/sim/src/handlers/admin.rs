@@ -254,6 +254,13 @@ pub async fn restore(
     check_snapshot(&snap)?;
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
+    // Wait out transfers in flight and hold new ones, so no request ID slips past.
+    // The order is the one a transfer reads in.
+    tx.execute(
+        "LOCK TABLE zone_controls, transactions, spooled_transfers IN ACCESS EXCLUSIVE MODE",
+        &[],
+    )
+    .await?;
     tx.execute(RETIRE_REQUESTS, &[]).await?;
 
     // truncate mutable tables

@@ -646,6 +646,11 @@ func (l *Ledger) Restore(ctx context.Context, snap map[string]any, actor string)
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
+	// Wait out transfers in flight and hold new ones, so no request ID slips past.
+	// The order is the one a transfer reads in.
+	if _, err := tx.Exec(ctx, `LOCK TABLE zone_controls, transactions, spooled_transfers IN ACCESS EXCLUSIVE MODE`); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, retireRequests); err != nil {
 		return err
 	}
