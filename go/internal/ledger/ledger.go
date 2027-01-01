@@ -154,7 +154,6 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 	if err != nil {
 		return nil, nil, err
 	}
-	gateZone := in.ZoneID
 
 	// idempotency check (applies to both applied and spooled cases)
 	var existingID string
@@ -207,7 +206,6 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 		var home string
 		err = tx.QueryRow(ctx, `SELECT zone_id FROM accounts WHERE id=$1 AND zone_id<>$2`, in.FromAccount, in.ZoneID).Scan(&home)
 		if err == nil {
-			gateZone = home
 			if blockedReason, spool, err = l.zoneGateTx(ctx, tx, home, in.RequestID); err != nil {
 				return nil, nil, err
 			}
@@ -234,10 +232,7 @@ func (l *Ledger) createTransfer(ctx context.Context, in CreateTransferInput) (*T
 	// blocked? -> spool if enabled
 	if blockedReason != "" {
 		if spool {
-			// Queued under the zone that holds it, so that zone's replay picks it up.
-			held := in
-			held.ZoneID = gateZone
-			spoolID, err := l.spoolTransferTx(ctx, tx, held, metaBytes, blockedReason)
+			spoolID, err := l.spoolTransferTx(ctx, tx, in, metaBytes, blockedReason)
 			if err != nil {
 				return nil, nil, err
 			}

@@ -144,18 +144,10 @@ for pair in sim-go:8080 sim-rust:8081; do
 
   block "$port" true
   expect "$svc spools such a debit" "$(status "$port" "$id-z5" "$id-src" "$id-far" 3 zone-na)" 202
-  expect "$svc holds it in the sender's zone" "$(sql "SELECT zone_id FROM spooled_transfers WHERE request_id='$id-z5'")" "$ZONE"
+  api "$port" /v1/zones/zone-na/spool/replay '{"limit":100,"reason":"e2e"}' >/dev/null
+  expect "$svc keeps it pending while the sender's zone is blocked" "$(spooled "$id-z5")" "PENDING=1"
   block "$port" false
-  replay "$port" >/dev/null
+  api "$port" /v1/zones/zone-na/spool/replay '{"limit":100,"reason":"e2e"}' >/dev/null
   expect "$svc applies it once the sender's zone opens" "$(spooled "$id-z5") $(balance "$id-src")" "APPLIED=1 -13"
-
-  block "$port" true zone-na
-  transfer "$port" "$id-z6" "$id-src" "$id-far" 4 zone-na >/dev/null
-  block "$port" false zone-na
-  block "$port" true
-  api "$port" /v1/zones/zone-na/spool/replay '{"limit":100,"reason":"e2e"}' >/dev/null
-  expect "$svc keeps a transfer pending while its sender's zone is blocked" "$(spooled "$id-z6")" "PENDING=1"
-  block "$port" false
-  api "$port" /v1/zones/zone-na/spool/replay '{"limit":100,"reason":"e2e"}' >/dev/null
-  expect "$svc then applies it" "$(spooled "$id-z6") $(balance "$id-src")" "APPLIED=1 -17"
+  expect "$svc records the zone the transfer named" "$(sql "SELECT zone_id FROM transactions WHERE request_id='$id-z5'")" "zone-na"
 done

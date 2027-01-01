@@ -101,19 +101,17 @@ export function createDemo({ seed = false } = {}) {
     if (done) return { status: "APPLIED", transaction_id: done.id, request_id: t.request_id, created_at: done.created_at };
     if (queued) return { status: "SPOOLED", spool_id: queued.id, request_id: t.request_id };
 
-    let zoneId = t.zone_id;
-    let { reason: blocked, spool: queue } = gate(zoneId, t.request_id);
+    let { reason: blocked, spool: queue } = gate(t.zone_id, t.request_id);
     // A debit also answers to the sender's own zone. A blocked zone still receives.
     const home = accounts.get(t.from_account)?.zone_id;
-    if (!blocked && home && home !== zoneId) {
-      zoneId = home;
+    if (!blocked && home && home !== t.zone_id) {
       ({ reason: blocked, spool: queue } = gate(home, t.request_id));
     }
     if (!blocked) return apply(t, hash);
     if (!queue) throw new Error(blocked === "zone down" ? blocked : `zone blocked: ${blocked}`);
     const id = crypto.randomUUID();
-    spool.push({ ...t, zone_id: zoneId, id, hash, status: "PENDING" });
-    record("system", "SPOOL_TRANSFER", "zone", zoneId, blocked, { request_id: t.request_id, spool_id: id });
+    spool.push({ ...t, id, hash, status: "PENDING" });
+    record("system", "SPOOL_TRANSFER", "zone", t.zone_id, blocked, { request_id: t.request_id, spool_id: id });
     return { status: "SPOOLED", spool_id: id, request_id: t.request_id };
   }
 
