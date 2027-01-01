@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.1] - 2027-01-01
+
+No event is lost when the database or broker is away: 0.11.0 could drop one after five redeliveries, with no record. No migration and no manual step.
+
 ### Fixed
 - Rust: dead letters reach `dead_letter_events`; every write failed before
 - Rust: an outage longer than five redeliveries no longer drops events; an existing NATS consumer loses its delivery limit on start
