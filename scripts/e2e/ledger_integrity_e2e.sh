@@ -7,6 +7,9 @@
 #   - a balance past 2^53 comes back from a snapshot unchanged
 #   - identical concurrent requests all get the same answer
 #   - a retry of a spooled transfer that failed is told so
+#   - a retry after a restore is refused, not applied again
+#   - a restore keeps the audit log and records itself
+#   - a snapshot that would drop pending transfers is refused
 set -euo pipefail
 
 COMPOSE_FILE="${COMPOSE_FILE:-ci/docker-compose.test.yml}"
@@ -100,4 +103,19 @@ for pair in sim-go:8080 sim-rust:8081; do
   api "$port" /v1/sim/restore "@$snap" >/dev/null
   rm -f "$snap"
   expect "$svc restores a large balance exactly" "$(balance "$id-h")" 9007199254740993
+  sql "UPDATE balances SET balance_units = 0 WHERE account_id IN ('$id-g', '$id-h')" >/dev/null
+
+  transfer "$port" "$id-k" "$id-k1" "$id-k2" 3 >/dev/null
+  audits="$(sql "SELECT count(*) FROM audit_log")"
+  snap="$(mktemp)"
+  api "$port" /v1/sim/snapshot '{}' >"$snap"
+  api "$port" /v1/sim/restore "@$snap" >/dev/null
+  rm -f "$snap"
+  expect "$svc refuses a retry from before the restore" "$(status "$port" "$id-k" "$id-k1" "$id-k2" 3)" 409
+  expect "$svc does not apply it again" "$(balance "$id-k2")" 3
+  expect "$svc keeps the audit log and records the restore" "$(sql "SELECT (count(*) = $audits + 1) || ' ' || bool_or(action = 'RESTORE') FROM audit_log")" "true true"
+
+  sql "INSERT INTO spooled_transfers(request_id,payload_hash,from_account,to_account,amount_units,zone_id,fail_reason) SELECT '$id-bulk' || i, 'x', 'a', 'b', 1, '$ZONE', 'e2e' FROM generate_series(1, 5001) i" >/dev/null
+  expect "$svc refuses a snapshot that would drop pending transfers" "$(curl -s -o /dev/null -w '%{http_code}' -X POST "http://localhost:$port/v1/sim/snapshot" -H "X-Admin-Key: $KEY")" 409
+  sql "DELETE FROM spooled_transfers WHERE request_id LIKE '$id-bulk%'" >/dev/null
 done
