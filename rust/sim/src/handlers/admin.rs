@@ -255,9 +255,9 @@ pub async fn restore(
     let mut client = st.db.get().await?;
     let tx = client.transaction().await?;
     // Wait out transfers in flight and hold new ones, so no request ID slips past.
-    // The order is the one a transfer reads in.
+    // The order is the one writers take them in: consumers before transactions.
     tx.execute(
-        "LOCK TABLE zone_controls, transactions, spooled_transfers IN ACCESS EXCLUSIVE MODE",
+        "LOCK TABLE zone_controls, inbox_events, incidents, transactions, spooled_transfers IN ACCESS EXCLUSIVE MODE",
         &[],
     )
     .await?;
