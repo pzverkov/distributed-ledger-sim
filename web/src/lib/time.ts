@@ -14,3 +14,6 @@ export function fmtUnits(units: number): string {
   if (m > 0) return `${m}m ${r}s`;
   return `${r}s`;
 }
+
+/** The amounts the API takes: whole seconds, up to its maximum. */
+export const sendableAmount = (n: number) => Number.isInteger(n) && n > 0 && n <= 1e12;
