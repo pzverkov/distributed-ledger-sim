@@ -187,7 +187,17 @@ psql_q "INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload
 wait_for "an unreadable event is dead-lettered" \
   "SELECT count(*) FROM dead_letter_events WHERE consumer='analytics-v1' AND payload->>'event_id'='$POISON'" 1
 
-# The Go fraud consumer raises one incident per event, however often the event arrives.
+# sim-go serves and catches up when the broker is down as it starts. sim-rust is off so the incident is sim-go's.
+docker compose -f "$COMPOSE_FILE" stop sim-rust nats >/dev/null 2>&1
+docker compose -f "$COMPOSE_FILE" restart sim-go >/dev/null 2>&1
+curl -sf --retry 15 --retry-all-errors --retry-delay 1 http://localhost:8080/healthz >/dev/null || { echo "FAIL: sim-go serves while the broker is down"; exit 1; }
+GO_TXN="$(curl -fsS -X POST http://localhost:8080/v1/transfers -H 'Content-Type: application/json' -d "{\"request_id\":\"$REQ_ID-golate\",\"from_account\":\"a\",\"to_account\":\"b\",\"amount_units\":5000,\"zone_id\":\"$ZONE\",\"metadata\":{}}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["transaction_id"])')"
+docker compose -f "$COMPOSE_FILE" start nats >/dev/null 2>&1
+wait_for "sim-go picks up a broker that started late" \
+  "SELECT count(*) FROM incidents WHERE related_txn_id='$GO_TXN'::uuid" 1
+docker compose -f "$COMPOSE_FILE" start sim-rust >/dev/null 2>&1
+
+, however often the event arrives.
 # Both backends share the consumer, so sim-rust is off while sim-go is checked.
 compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
 if [ -n "$(compose ps -q sim-go)" ]; then
