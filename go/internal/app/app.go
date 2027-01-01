@@ -98,6 +98,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	r := chi.NewRouter()
 	r.Use(web.CORSMiddleware(cfg.CorsAllowOrigins))
 	r.Use(web.LimitBody)
+	r.Use(web.RequireJSON)
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(200); _, _ = w.Write([]byte("ok")) })
 	// Dependency-aware readiness: a bounded DB ping, 503 when the pool is unhealthy.
 	r.Get("/readyz", func(w http.ResponseWriter, r *http.Request) {

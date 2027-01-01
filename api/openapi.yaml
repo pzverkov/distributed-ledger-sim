@@ -98,6 +98,8 @@ paths:
           description: Idempotency conflict, a retry of a spooled transfer that failed, or a request_id used before a restore
         "413":
           description: Body over 16 KiB
+        "415":
+          description: Body is not application/json
         "429":
           description: Rate limit exceeded
         "503":
