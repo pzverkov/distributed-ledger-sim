@@ -157,6 +157,16 @@ rm -f "$body"
 
 echo "e2e PASSED"
 
+# An outage longer than a few redeliveries must not lose an event. sim-go is off so sim-rust is the one checked.
+docker compose -f "$COMPOSE_FILE" stop sim-go >/dev/null 2>&1
+psql_q "CREATE OR REPLACE FUNCTION e2e_down() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''injected outage''; END'; CREATE TRIGGER e2e_down BEFORE INSERT ON incidents FOR EACH ROW EXECUTE FUNCTION e2e_down(); CREATE TRIGGER e2e_down BEFORE INSERT ON dead_letter_events FOR EACH ROW EXECUTE FUNCTION e2e_down()" >/dev/null
+OUTAGE_TXN="$(curl -fsS -X POST "$BASE_URL/v1/transfers" -H 'Content-Type: application/json' -d "{\"request_id\":\"$REQ_ID-outage\",\"from_account\":\"a\",\"to_account\":\"b\",\"amount_units\":5000,\"zone_id\":\"$ZONE\",\"metadata\":{}}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["transaction_id"])')"
+sleep 15
+psql_q "DROP TRIGGER e2e_down ON incidents; DROP TRIGGER e2e_down ON dead_letter_events; DROP FUNCTION e2e_down()" >/dev/null
+wait_for "the incident arrives once the database recovers" \
+  "SELECT count(*) FROM incidents WHERE related_txn_id='$OUTAGE_TXN'::uuid" 1
+docker compose -f "$COMPOSE_FILE" start sim-go >/dev/null 2>&1
+
 # The Go fraud consumer raises one incident per event, however often the event arrives.
 # Both backends share the consumer, so sim-rust is off while sim-go is checked.
 compose() { docker compose -f "$COMPOSE_FILE" "$@"; }

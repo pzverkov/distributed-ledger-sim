@@ -250,6 +250,86 @@ impl EventConsumer for RedpandaConsumer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rdkafka::mocking::MockCluster;
+    use std::sync::Mutex;
+
+    /// Fails every delivery of "poison" and records the order events are seen in.
+    #[derive(Default)]
+    struct Handler {
+        seen: Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl EventHandler for Handler {
+        async fn handle(&self, event: &IncomingEvent) -> Result<(), BrokerError> {
+            let id = event.msg_id.clone().unwrap_or_default();
+            self.seen.lock().unwrap().push(id.clone());
+            if id == "poison" {
+                return Err("handler boom".into());
+            }
+            Ok(())
+        }
+    }
+
+    /// A dead-letter table that is unreachable for its first two writes.
+    #[derive(Default)]
+    struct FlakyDlq {
+        calls: Mutex<u32>,
+        stored: Mutex<Vec<String>>,
+    }
+
+    #[async_trait]
+    impl DeadLetterStore for FlakyDlq {
+        async fn dead_letter(
+            &self,
+            _consumer: &str,
+            event_id: Option<&str>,
+            _payload: &[u8],
+            _error: &str,
+            _delivered: i64,
+        ) -> Result<(), BrokerError> {
+            let mut calls = self.calls.lock().unwrap();
+            *calls += 1;
+            if *calls <= 2 {
+                return Err("dead-letter boom".into());
+            }
+            self.stored
+                .lock()
+                .unwrap()
+                .push(event_id.unwrap_or_default().to_string());
+            Ok(())
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_failed_dead_letter_write_does_not_skip_the_event() {
+        let cluster = MockCluster::new(1).unwrap();
+        cluster.create_topic("t", 1, 1).unwrap();
+        let brokers = cluster.bootstrap_servers();
+        let publisher = RedpandaPublisher::new(&brokers).unwrap();
+        for id in ["poison", "next"] {
+            publisher.publish("t", id, None, vec![b'1']).await.unwrap();
+        }
+
+        let dlq = Arc::new(FlakyDlq::default());
+        let handler = Arc::new(Handler::default());
+        let consumer = RedpandaConsumer::new(&brokers, "g", "t", dlq.clone()).unwrap();
+        let cancel = CancellationToken::new();
+        let (h, c) = (handler.clone(), cancel.clone());
+        let task = tokio::spawn(async move { consumer.run(h, c).await });
+
+        tokio::time::timeout(Duration::from_secs(60), async {
+            while !handler.seen.lock().unwrap().iter().any(|id| id == "next") {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .expect("the event after the poison one was never handled");
+        cancel.cancel();
+        task.await.unwrap();
+
+        assert_eq!(*dlq.stored.lock().unwrap(), vec!["poison"]);
+    }
 
     #[test]
     fn subject_maps_to_topic_identity() {
