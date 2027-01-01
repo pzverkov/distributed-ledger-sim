@@ -66,7 +66,7 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	}
 	// Auth/TLS: user/password and tls:// are carried by NATS_URL; NATS_CREDS
 	// (a JWT/nkey credentials file) is the standard production mechanism.
-	natsOpts := []nats.Option{nats.MaxReconnects(-1), nats.ReconnectWait(500 * time.Millisecond)}
+	natsOpts := []nats.Option{nats.RetryOnFailedConnect(true), nats.MaxReconnects(-1), nats.ReconnectWait(500 * time.Millisecond)}
 	if cfg.NatsCreds != "" {
 		natsOpts = append(natsOpts, nats.UserCredentials(cfg.NatsCreds))
 	}
@@ -76,10 +76,6 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 	}
 	js, err := nc.JetStream()
 	if err != nil {
-		return nil, err
-	}
-
-	if err := messaging.EnsureStreams(ctx, js); err != nil {
 		return nil, err
 	}
 
@@ -116,9 +112,23 @@ func New(ctx context.Context, cfg Config) (*App, error) {
 
 	a.router = r
 
-	// background loops
-	go pub.Run(ctx)
-	go fraud.Run(ctx)
+	// The API serves without the broker; events wait in the outbox until the stream is there.
+	go func() {
+		for {
+			err := messaging.EnsureStreams(ctx, js)
+			if err == nil {
+				break
+			}
+			logger.Warn("NATS stream setup failed, retrying", "err", err.Error())
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(2 * time.Second):
+			}
+		}
+		go pub.Run(ctx)
+		fraud.Run(ctx)
+	}()
 
 	return a, nil
 }
