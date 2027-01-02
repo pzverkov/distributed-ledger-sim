@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -34,12 +35,7 @@ type transferPosted struct {
 }
 
 func (c *FraudConsumer) Run(ctx context.Context) {
-	sub, err := c.js.PullSubscribe("events.transfer_posted", "fraud-v1", nats.BindStream(StreamName))
-	if err != nil {
-		c.log.Error("fraud subscribe failed", "err", err.Error())
-		return
-	}
-
+	var sub *nats.Subscription
 	for {
 		select {
 		case <-ctx.Done():
@@ -47,14 +43,44 @@ func (c *FraudConsumer) Run(ctx context.Context) {
 		default:
 		}
 
+		if sub == nil {
+			// A broker that lost its data needs the stream again before anyone can subscribe.
+			err := EnsureStreams(ctx, c.js)
+			if err == nil {
+				sub, err = c.js.PullSubscribe("events.transfer_posted", "fraud-v1", nats.BindStream(StreamName))
+			}
+			if err != nil {
+				c.log.Warn("fraud subscribe failed, retrying", "err", err.Error())
+				sleep(ctx, 2*time.Second)
+				continue
+			}
+		}
+
 		msgs, err := sub.Fetch(10, nats.MaxWait(1*time.Second))
-		if err != nil && err != nats.ErrTimeout {
-			c.log.Warn("fetch failed", "err", err.Error())
+		if err != nil {
+			if err != nats.ErrTimeout {
+				c.log.Warn("fetch failed", "err", err.Error())
+				sleep(ctx, time.Second)
+			}
+			// Subscribe again only when the consumer is really gone, not merely out of reach.
+			_, infoErr := sub.ConsumerInfo()
+			if errors.Is(infoErr, nats.ErrConsumerNotFound) || errors.Is(infoErr, nats.ErrStreamNotFound) {
+				_ = sub.Unsubscribe()
+				sub = nil
+			}
 			continue
 		}
 		for _, msg := range msgs {
 			_ = c.handleMsg(ctx, msg)
 		}
+	}
+}
+
+// sleep waits for d, or less when ctx ends.
+func sleep(ctx context.Context, d time.Duration) {
+	select {
+	case <-ctx.Done():
+	case <-time.After(d):
 	}
 }
 
