@@ -228,4 +228,11 @@ if [ -n "$(compose ps -q sim-go)" ]; then
   psql_q "INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload) VALUES('TRANSFER_POSTED','transaction','$unread', jsonb_build_object('event_id','$unread','schema_version',999))" >/dev/null
   wait_for "sim-go dead-letters an event it cannot read" \
     "SELECT count(*) FROM dead_letter_events WHERE consumer='fraud-v1' AND event_id='$unread'" 1
+
+  # A body the outbox cannot hold, published straight to the stream.
+  odd="00000000-0000-4000-b000-$(printf '%012d' $$)"
+  docker run --rm --network "container:$(compose ps -q nats)" natsio/nats-box:0.20.2 \
+    nats -s nats://127.0.0.1:4222 pub events.transfer_posted "{\"event_id\":\"$odd\",\"schema_version\":999,\"n\":1e-20000}" >/dev/null 2>&1
+  wait_for "sim-go dead-letters a body the table refuses" \
+    "SELECT count(*) FROM dead_letter_events WHERE consumer='fraud-v1' AND event_id='$odd'" 1
 fi
