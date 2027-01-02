@@ -1,19 +1,19 @@
 package messaging
 
 import (
-	"bytes"
 	"context"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"log/slog"
 	"math"
 	"strings"
-	"unicode/utf8"
 )
 
 type FraudConsumer struct {
@@ -128,8 +128,17 @@ func (c *FraudConsumer) deadLetter(ctx context.Context, msg *nats.Msg, eventID, 
 	if meta, err := msg.Metadata(); err == nil {
 		delivered = meta.NumDelivered
 	}
-	_, err := c.db.Exec(ctx, `INSERT INTO dead_letter_events(consumer,event_id,payload,error,delivered) VALUES('fraud-v1',NULLIF($1,''),$2,$3,$4)`,
-		strings.ToValidUTF8(strings.ReplaceAll(eventID, "\x00", ""), ""), storable(msg.Data), reason, int32(min(delivered, math.MaxInt32)))
+	insert := func(body string) error {
+		_, err := c.db.Exec(ctx, `INSERT INTO dead_letter_events(consumer,event_id,payload,error,delivered) VALUES('fraud-v1',NULLIF($1,''),$2,$3,$4)`,
+			strings.ToValidUTF8(strings.ReplaceAll(eventID, "\x00", ""), ""), body, reason, int32(min(delivered, math.MaxInt32)))
+		return err
+	}
+	// The table takes what Postgres accepts as JSON. Anything it refuses is kept as hex.
+	err := insert(string(msg.Data))
+	var refused *pgconn.PgError
+	if errors.As(err, &refused) && strings.HasPrefix(refused.Code, "22") { // class 22: data exception
+		err = insert(`{"raw_hex":"` + hex.EncodeToString(msg.Data) + `"}`)
+	}
 	if err != nil {
 		c.log.Warn("dead-letter write failed", "event_id", eventID, "err", err.Error())
 		return err
@@ -137,14 +146,4 @@ func (c *FraudConsumer) deadLetter(ctx context.Context, msg *nats.Msg, eventID, 
 	c.log.Warn("event dead-lettered", "event_id", eventID, "reason", reason)
 	_ = msg.Ack()
 	return nil
-}
-
-// storable renders a body for the jsonb column, which refuses NUL, invalid UTF-8, lone
-// surrogates and huge numbers. Anything carrying a unicode escape is kept as hex, to be safe.
-func storable(data []byte) string {
-	var v any
-	if json.Unmarshal(data, &v) == nil && utf8.Valid(data) && !bytes.Contains(data, []byte(`\u`)) {
-		return string(data)
-	}
-	return `{"raw_hex":"` + hex.EncodeToString(data) + `"}`
 }
