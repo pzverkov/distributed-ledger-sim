@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Both backends set the NATS stream and consumers up again when the broker comes back without its data
+
 ## [0.11.2] - 2027-01-02
 
 The Go backend now starts without NATS and records the events it cannot read, and neither backend retries a dead letter for good. No migration and no manual step.
