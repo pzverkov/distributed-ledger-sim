@@ -250,4 +250,8 @@ if [ -n "$(compose ps -q sim-go)" ]; then
     nats -s nats://127.0.0.1:4222 pub events.transfer_posted "{\"event_id\":\"$odd\",\"schema_version\":999,\"n\":1e-20000}" >/dev/null 2>&1
   wait_for "sim-go dead-letters a body the table refuses" \
     "SELECT count(*) FROM dead_letter_events WHERE consumer='fraud-v1' AND event_id='$odd'" 1
+
+  compose up -d --force-recreate --no-deps nats >/dev/null 2>&1
+  after="$(large "$REQ_ID-go3")"
+  wait_for "sim-go carries on after the broker lost its data" "$(incidents "$after")" 1
 fi
