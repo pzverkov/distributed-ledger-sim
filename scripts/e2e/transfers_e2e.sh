@@ -204,6 +204,14 @@ wait_for "sim-go picks up a broker that started late" \
   "SELECT count(*) FROM incidents WHERE related_txn_id='$GO_TXN'::uuid" 1
 docker compose -f "$COMPOSE_FILE" start sim-rust >/dev/null 2>&1
 
+# A broker that comes back without its data gets the stream and consumers again, with no backend restart.
+docker compose -f "$COMPOSE_FILE" stop sim-go >/dev/null 2>&1
+docker compose -f "$COMPOSE_FILE" up -d --force-recreate --no-deps nats >/dev/null 2>&1
+LOST_TXN="$(curl -fsS -X POST "$BASE_URL/v1/transfers" -H 'Content-Type: application/json' -d "{\"request_id\":\"$REQ_ID-lost\",\"from_account\":\"a\",\"to_account\":\"b\",\"amount_units\":5000,\"zone_id\":\"$ZONE\",\"metadata\":{}}" | python3 -c 'import sys,json;print(json.load(sys.stdin)["transaction_id"])')"
+wait_for "sim-rust carries on after the broker lost its data" \
+  "SELECT count(*) FROM incidents WHERE related_txn_id='$LOST_TXN'::uuid" 1
+docker compose -f "$COMPOSE_FILE" start sim-go >/dev/null 2>&1
+
 # The Go fraud consumer raises one incident per event, however often the event arrives.
 # Both backends share the consumer, so sim-rust is off while sim-go is checked.
 compose() { docker compose -f "$COMPOSE_FILE" "$@"; }
