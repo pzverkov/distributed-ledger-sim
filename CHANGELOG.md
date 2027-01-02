@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- Go: the API starts while NATS is down and connects when it arrives
+- Go: an event the fraud consumer cannot read reaches `dead_letter_events`
+- A body Postgres refuses is kept as hex in `dead_letter_events`; before, a NUL in it kept the event coming back
+
+### Changed
+- Rust builds and tests on 1.101, as the image does
+- CI runs the Redpanda path end to end; the local stack uses Redpanda 26.2.2
+
 ## [0.11.1] - 2027-01-01
 
 No event is lost when the database or broker is away: 0.11.0 could drop one after five redeliveries, with no record. No migration and no manual step.
