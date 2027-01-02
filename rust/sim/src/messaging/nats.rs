@@ -92,6 +92,7 @@ impl NatsConsumer {
     async fn create_consumer(
         &self,
     ) -> Result<jetstream::consumer::PullConsumer, async_nats::Error> {
+        ensure_streams(&self.js).await?;
         let stream = self.js.get_stream(STREAM_NAME).await?;
         // No delivery limit on the server: a spent one drops the event, also when the
         // dead-letter write failed. The handler loop dead-letters after MAX_DELIVER itself.
@@ -120,7 +121,7 @@ impl NatsConsumer {
 #[async_trait]
 impl EventConsumer for NatsConsumer {
     async fn run(&self, handler: Arc<dyn EventHandler>, cancel: CancellationToken) {
-        let consumer = loop {
+        let mut consumer = loop {
             match self.create_consumer().await {
                 Ok(c) => break c,
                 Err(e) => {
@@ -145,9 +146,11 @@ impl EventConsumer for NatsConsumer {
                 .messages()
                 .await;
 
+            let mut idle = true;
             match batch {
                 Ok(mut msgs) => {
                     while let Some(Ok(msg)) = msgs.next().await {
+                        idle = false;
                         let header = |k| {
                             msg.headers
                                 .as_ref()
@@ -215,6 +218,15 @@ impl EventConsumer for NatsConsumer {
                 Err(e) => {
                     warn!(error = %e, durable = %self.durable, "fetch failed");
                     tokio::time::sleep(Duration::from_secs(1)).await;
+                }
+            }
+
+            // Nothing to read also looks like a broker that lost its data, so set up again.
+            // ponytail: two API calls a second per idle consumer; react to the error instead if that shows.
+            if idle {
+                match self.create_consumer().await {
+                    Ok(c) => consumer = c,
+                    Err(e) => warn!(error = %e, durable = %self.durable, "consumer setup failed"),
                 }
             }
         }
