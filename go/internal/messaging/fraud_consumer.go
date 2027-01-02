@@ -4,11 +4,9 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/nats-io/nats.go"
 	"log/slog"
@@ -133,10 +131,9 @@ func (c *FraudConsumer) deadLetter(ctx context.Context, msg *nats.Msg, eventID, 
 			strings.ToValidUTF8(strings.ReplaceAll(eventID, "\x00", ""), ""), body, reason, int32(min(delivered, math.MaxInt32)))
 		return err
 	}
-	// The table takes what Postgres accepts as JSON. Anything it refuses is kept as hex.
+	// The table takes what Postgres accepts as JSON. Hex keeps the bytes of what it refuses.
 	err := insert(string(msg.Data))
-	var refused *pgconn.PgError
-	if errors.As(err, &refused) && strings.HasPrefix(refused.Code, "22") { // class 22: data exception
+	if err != nil {
 		err = insert(`{"raw_hex":"` + hex.EncodeToString(msg.Data) + `"}`)
 	}
 	if err != nil {
