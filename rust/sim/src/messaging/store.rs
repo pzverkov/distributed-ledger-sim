@@ -272,13 +272,22 @@ impl DeadLetterStore for PgStore {
             .unwrap_or_else(|_| serde_json::json!({ "raw": String::from_utf8_lossy(payload) }));
         // The column is INT, and redeliveries run on for as long as a write keeps failing.
         let delivered = i32::try_from(delivered).unwrap_or(i32::MAX);
+        // TEXT refuses NUL.
+        let event_id = event_id.map(|id| id.replace('\0', ""));
+        let error = error.replace('\0', "");
         let client = self.db.get().await?;
-        client
-            .execute(
-                "INSERT INTO dead_letter_events(consumer, event_id, payload, error, delivered) VALUES($1,$2,$3,$4,$5)",
-                &[&consumer, &event_id, &body, &error, &delivered],
-            )
-            .await?;
+        const INSERT: &str = "INSERT INTO dead_letter_events(consumer, event_id, payload, error, delivered) VALUES($1,$2,$3,$4,$5)";
+        let first = client
+            .execute(INSERT, &[&consumer, &event_id, &body, &error, &delivered])
+            .await;
+        // JSONB refuses some bodies, a NUL among them. Hex keeps the bytes.
+        if first.is_err() {
+            let hex: String = payload.iter().map(|b| format!("{b:02x}")).collect();
+            let body = serde_json::json!({ "raw_hex": hex });
+            client
+                .execute(INSERT, &[&consumer, &event_id, &body, &error, &delivered])
+                .await?;
+        }
         Ok(())
     }
 }
