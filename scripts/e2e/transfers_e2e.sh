@@ -187,6 +187,13 @@ psql_q "INSERT INTO outbox_events(event_type,aggregate_type,aggregate_id,payload
 wait_for "an unreadable event is dead-lettered" \
   "SELECT count(*) FROM dead_letter_events WHERE consumer='analytics-v1' AND payload->>'event_id'='$POISON'" 1
 
+# A body the outbox cannot hold, published straight to the stream. JSONB refuses the NUL in it.
+ODD="00000000-0000-4000-c000-$(printf '%012d' $$)"
+docker run --rm --network "container:$(docker compose -f "$COMPOSE_FILE" ps -q nats)" natsio/nats-box:0.20.2 \
+  nats -s nats://127.0.0.1:4222 pub -H "Nats-Msg-Id:$ODD" events.transfer_posted "{\"schema_version\":999,\"note\":\"\u0000\"}" >/dev/null 2>&1
+wait_for "a body the table refuses is still dead-lettered" \
+  "SELECT count(*) FROM dead_letter_events WHERE consumer='analytics-v1' AND event_id='$ODD'" 1
+
 # sim-go serves and catches up when the broker is down as it starts. sim-rust is off so the incident is sim-go's.
 docker compose -f "$COMPOSE_FILE" stop sim-rust nats >/dev/null 2>&1
 docker compose -f "$COMPOSE_FILE" restart sim-go >/dev/null 2>&1
