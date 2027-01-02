@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.2] - 2027-01-02
+
+The Go backend now starts without NATS and records the events it cannot read, and neither backend retries a dead letter for good. No migration and no manual step.
+
 ### Fixed
 - Go: the API starts while NATS is down and connects when it arrives
 - Go: an event the fraud consumer cannot read reaches `dead_letter_events`
